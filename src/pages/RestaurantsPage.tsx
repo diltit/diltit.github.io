@@ -1,0 +1,197 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { DishCard } from '../components/DishCard'
+import { RestaurantForm } from '../components/Forms'
+import { Modal } from '../components/Modal'
+import { Avatar } from '../components/Avatar'
+import { Chip, EmptyState } from '../components/ui'
+import { useAuth } from '../context/AuthContext'
+import { useData } from '../context/DataContext'
+import { useToast } from '../context/ToastContext'
+import { CATEGORIES, VERDICTS } from '../lib/constants'
+import { cuisineOptions, isDirectoryMode, restaurantBlurb, searchFood, searchStateFromParams, type SearchState } from '../lib/search'
+import { usePageTitle } from '../lib/usePageTitle'
+import type { PublicProfile, RestaurantInput } from '../types'
+
+export function RestaurantsPage() {
+  const { user } = useAuth()
+  const data = useData()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const paramKey = params.toString()
+  const [filters, setFilters] = useState<SearchState>(() => searchStateFromParams(params))
+  const [adding, setAdding] = useState(false)
+  usePageTitle('Restaurants')
+
+  useEffect(() => {
+    setFilters(searchStateFromParams(new URLSearchParams(paramKey)))
+  }, [paramKey])
+
+  const results = useMemo(
+    () => searchFood(filters, data.restaurants, data.dishes),
+    [filters, data.restaurants, data.dishes],
+  )
+  const cuisines = useMemo(() => cuisineOptions(data.restaurants), [data.restaurants])
+
+  if (!user) return null
+  if (!data.loaded) return <p className="text-muted">Loading your notebook…</p>
+
+  async function onCreate(input: RestaurantInput) {
+    const saved = await data.saveRestaurant(input)
+    toast('Restaurant added')
+    setAdding(false)
+    navigate(`/restaurants/${saved.id}`)
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-3xl sm:text-4xl">Restaurants</h1>
+          <p className="mt-1 text-sm text-muted">Search a place or a dish while you’re still at the table.</p>
+        </div>
+        <button type="button" className="btn-primary sm:shrink-0" onClick={() => setAdding(true)}>
+          Add restaurant
+        </button>
+      </div>
+
+      <label className="sr-only" htmlFor="place-search">
+        Search restaurants and dishes
+      </label>
+      <input
+        id="place-search"
+        className="field"
+        value={filters.query}
+        onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+        placeholder="Search dishes, places, cuisines…"
+      />
+
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        <Chip pressed={filters.verdict === 'all'} onClick={() => setFilters((current) => ({ ...current, verdict: 'all' }))}>
+          All
+        </Chip>
+        {VERDICTS.map((verdict) => (
+          <Chip
+            key={verdict.id}
+            pressed={filters.verdict === verdict.id}
+            onClick={() => setFilters((current) => ({ ...current, verdict: verdict.id }))}
+          >
+            {verdict.label}
+          </Chip>
+        ))}
+        <Chip pressed={filters.verdict === 'must'} onClick={() => setFilters((current) => ({ ...current, verdict: 'must' }))}>
+          Must order
+        </Chip>
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        <Chip pressed={filters.category === 'all'} onClick={() => setFilters((current) => ({ ...current, category: 'all' }))}>
+          Any course
+        </Chip>
+        {CATEGORIES.map((category) => (
+          <Chip
+            key={category.id}
+            pressed={filters.category === category.id}
+            onClick={() => setFilters((current) => ({ ...current, category: category.id }))}
+          >
+            {category.label}
+          </Chip>
+        ))}
+      </div>
+
+      {cuisines.length > 0 ? (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          <Chip pressed={filters.cuisine === 'all'} onClick={() => setFilters((current) => ({ ...current, cuisine: 'all' }))}>
+            All cuisines
+          </Chip>
+          {cuisines.map((cuisine) => (
+            <Chip
+              key={cuisine}
+              pressed={filters.cuisine.toLowerCase() === cuisine.toLowerCase()}
+              onClick={() => setFilters((current) => ({ ...current, cuisine }))}
+            >
+              {cuisine}
+            </Chip>
+          ))}
+        </div>
+      ) : null}
+
+      {!isDirectoryMode(filters) ? (
+        <button
+          type="button"
+          className="text-sm font-semibold text-ember"
+          onClick={() => setFilters({ query: '', verdict: 'all', cuisine: 'all', category: 'all' })}
+        >
+          Clear filters
+        </button>
+      ) : null}
+
+      {results.directory && results.restaurants.length === 0 ? (
+        <EmptyState
+          title="No places yet."
+          body="Add the first spot you want to remember. A name is enough — cuisine and neighborhood can wait."
+          action={
+            <button type="button" className="btn-primary" onClick={() => setAdding(true)}>
+              Add restaurant
+            </button>
+          }
+        />
+      ) : null}
+
+      {!results.directory && results.dishes.length === 0 && results.restaurants.length === 0 ? (
+        <EmptyState title="Nothing matches." body="Try a dish name, a neighborhood, or clear a filter." />
+      ) : null}
+
+      {!results.directory && results.dishes.length > 0 ? (
+        <section className="space-y-3">
+          <h2>Dishes</h2>
+          {results.dishes.map((dish) => (
+            <DishCard key={dish.id} dish={dish} showAuthor showRestaurant />
+          ))}
+        </section>
+      ) : null}
+
+      {results.restaurants.length > 0 ? (
+        <section className="space-y-3">
+          {!results.directory ? <h2>Places</h2> : null}
+          {results.restaurants.map((restaurant) => {
+            const people = uniquePeople(data.dishes.filter((dish) => dish.restaurantId === restaurant.id).map((dish) => dish.author))
+            return (
+              <Link key={restaurant.id} to={`/restaurants/${restaurant.id}`} className="card block px-4 py-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xl">{restaurant.name}</h3>
+                    <p className="mt-1 text-sm text-muted">{[restaurant.cuisine, restaurant.neighborhood].filter(Boolean).join(' · ')}</p>
+                    <p className="mt-2 text-sm">{restaurantBlurb(restaurant.id, data.dishes, user.id)}</p>
+                  </div>
+                  {people.length > 0 ? (
+                    <div className="flex -space-x-2">
+                      {people.slice(0, 3).map((person) => (
+                        <Avatar key={person.id} name={person.displayName} color={person.avatarColor} size="sm" className="ring-2 ring-cream" />
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              </Link>
+            )
+          })}
+        </section>
+      ) : null}
+
+      {adding ? (
+        <Modal title="Add a restaurant" onClose={() => setAdding(false)}>
+          <RestaurantForm restaurants={data.restaurants} onCancel={() => setAdding(false)} onSubmit={onCreate} />
+        </Modal>
+      ) : null}
+    </div>
+  )
+}
+
+function uniquePeople(people: Array<PublicProfile | undefined>): PublicProfile[] {
+  const seen = new Map<string, PublicProfile>()
+  for (const person of people) {
+    if (person && !seen.has(person.id)) seen.set(person.id, person)
+  }
+  return [...seen.values()]
+}

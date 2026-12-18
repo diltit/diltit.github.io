@@ -1,0 +1,529 @@
+import type { AppApi, DishEntry, Friendship, Profile, PublicProfile, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
+import { colorFromHandle } from './constants'
+import { AppError, friendlyError } from './errors'
+import { normalizeHandle } from './format'
+import { requireClient } from './supabaseClient'
+import { validateDish, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
+
+interface ProfileRow {
+  id: string
+  display_name: string
+  handle: string
+  avatar_color: string
+  created_at?: string
+}
+
+interface RestaurantRow {
+  id: string
+  created_by: string | null
+  name: string
+  cuisine: string
+  neighborhood: string
+  notes: string
+  created_at: string
+  updated_at: string
+  creator?: ProfileRow | ProfileRow[] | null
+}
+
+interface DishRow {
+  id: string
+  user_id: string
+  restaurant_id: string
+  dish_name: string
+  category: DishEntry['category']
+  verdict: DishEntry['verdict']
+  rating: number | null
+  must_order_again: boolean
+  notes: string
+  tried_at: string
+  created_at: string
+  updated_at: string
+  author?: ProfileRow | ProfileRow[] | null
+  restaurant?: RestaurantRow | RestaurantRow[] | null
+}
+
+interface FriendshipRow {
+  id: string
+  requester_id: string
+  addressee_id: string
+  status: Friendship['status']
+  created_at: string
+  updated_at: string
+  requester?: ProfileRow | ProfileRow[] | null
+  addressee?: ProfileRow | ProfileRow[] | null
+}
+
+interface RecommendationRow {
+  id: string
+  from_user_id: string
+  to_user_id: string
+  restaurant_id: string
+  dish_name: string
+  note: string
+  dish_entry_id: string | null
+  created_at: string
+  from_user?: ProfileRow | ProfileRow[] | null
+  to_user?: ProfileRow | ProfileRow[] | null
+  restaurant?: Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'> | Array<Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'>> | null
+}
+
+interface WantRow {
+  id: string
+  user_id: string
+  restaurant_id: string
+  dish_name: string
+  note: string
+  recommendation_id: string | null
+  created_at: string
+  restaurant?: Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'> | Array<Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'>> | null
+}
+
+const profileEmbed = 'id, display_name, handle, avatar_color'
+const restaurantColumns = 'id, created_by, name, cuisine, neighborhood, notes, created_at, updated_at'
+
+function one<T>(value: T | T[] | null | undefined): T | null {
+  if (Array.isArray(value)) return value[0] ?? null
+  return value ?? null
+}
+
+function mapPublic(row: ProfileRow | null): PublicProfile | undefined {
+  if (!row) return undefined
+  return {
+    id: row.id,
+    displayName: row.display_name,
+    handle: row.handle,
+    avatarColor: row.avatar_color,
+  }
+}
+
+function mapProfile(row: ProfileRow, email?: string): Profile {
+  return {
+    id: row.id,
+    email,
+    displayName: row.display_name,
+    handle: row.handle,
+    avatarColor: row.avatar_color,
+    createdAt: row.created_at ?? new Date().toISOString(),
+  }
+}
+
+function mapRestaurant(row: RestaurantRow): Restaurant {
+  return {
+    id: row.id,
+    createdBy: row.created_by,
+    name: row.name,
+    cuisine: row.cuisine,
+    neighborhood: row.neighborhood,
+    notes: row.notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    creator: mapPublic(one(row.creator)),
+  }
+}
+
+function briefRestaurant(row: Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'> | null): Recommendation['restaurant'] {
+  if (!row) return undefined
+  return { id: row.id, name: row.name, cuisine: row.cuisine, neighborhood: row.neighborhood }
+}
+
+function mapDish(row: DishRow): DishEntry {
+  const restaurant = one(row.restaurant)
+  return {
+    id: row.id,
+    userId: row.user_id,
+    restaurantId: row.restaurant_id,
+    dishName: row.dish_name,
+    category: row.category,
+    verdict: row.verdict,
+    rating: row.rating,
+    mustOrderAgain: row.must_order_again,
+    notes: row.notes ?? '',
+    triedAt: row.tried_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    author: mapPublic(one(row.author)),
+    restaurant: restaurant ? mapRestaurant(restaurant) : undefined,
+  }
+}
+
+function mapFriendship(row: FriendshipRow): Friendship {
+  return {
+    id: row.id,
+    requesterId: row.requester_id,
+    addresseeId: row.addressee_id,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    requester: mapPublic(one(row.requester)),
+    addressee: mapPublic(one(row.addressee)),
+  }
+}
+
+function mapRecommendation(row: RecommendationRow): Recommendation {
+  return {
+    id: row.id,
+    fromUserId: row.from_user_id,
+    toUserId: row.to_user_id,
+    restaurantId: row.restaurant_id,
+    dishName: row.dish_name,
+    note: row.note ?? '',
+    dishEntryId: row.dish_entry_id,
+    createdAt: row.created_at,
+    fromUser: mapPublic(one(row.from_user)),
+    toUser: mapPublic(one(row.to_user)),
+    restaurant: briefRestaurant(one(row.restaurant)),
+  }
+}
+
+function mapWant(row: WantRow): WantToTry {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    restaurantId: row.restaurant_id,
+    dishName: row.dish_name,
+    note: row.note ?? '',
+    recommendationId: row.recommendation_id,
+    createdAt: row.created_at,
+    restaurant: briefRestaurant(one(row.restaurant)),
+  }
+}
+
+function raise(error: { message?: string; code?: string } | null): void {
+  if (error) throw new AppError(friendlyError(error))
+}
+
+async function currentUser(): Promise<{ id: string; email?: string }> {
+  const client = requireClient()
+  const { data, error } = await client.auth.getSession()
+  if (error) throw new AppError(friendlyError(error))
+  const user = data.session?.user
+  if (!user) throw new AppError('Please sign in again.')
+  return { id: user.id, email: user.email }
+}
+
+async function fetchProfile(userId: string, email?: string): Promise<Profile> {
+  const client = requireClient()
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { data, error } = await client
+      .from('profiles')
+      .select('id, display_name, handle, avatar_color, created_at')
+      .eq('id', userId)
+      .maybeSingle()
+    if (error) throw new AppError(friendlyError(error))
+    if (data) return mapProfile(data as ProfileRow, email)
+    await new Promise((resolve) => window.setTimeout(resolve, 250))
+  }
+  throw new AppError('You’re signed in, but your profile isn’t in the database yet. Run supabase/schema.sql in the Supabase SQL editor, then try again.')
+}
+
+export const supabaseApi = {
+  async getSession() {
+    const client = requireClient()
+    const { data, error } = await client.auth.getSession()
+    if (error) throw new AppError(friendlyError(error))
+    const user = data.session?.user
+    if (!user) return null
+    return fetchProfile(user.id, user.email)
+  },
+
+  async signIn(email, password) {
+    const client = requireClient()
+    const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password })
+    if (error) throw new AppError(friendlyError(error))
+    if (!data.user) throw new AppError('That email and password didn’t match.')
+    return fetchProfile(data.user.id, data.user.email)
+  },
+
+  async signUp(input) {
+    const clean = validateSignUp(input)
+    const client = requireClient()
+    const existing = await client.from('profiles').select('id').eq('handle', clean.handle).maybeSingle()
+    if (existing.error) throw new AppError(friendlyError(existing.error))
+    if (existing.data) throw new AppError('That @handle is already taken.')
+
+    const { data, error } = await client.auth.signUp({
+      email: clean.email,
+      password: input.password,
+      options: {
+        data: {
+          display_name: clean.displayName,
+          handle: clean.handle,
+          avatar_color: colorFromHandle(clean.handle),
+        },
+      },
+    })
+    if (error) throw new AppError(friendlyError(error))
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new AppError('An account with that email already exists. Try signing in.')
+    }
+    if (!data.session || !data.user) return { profile: null, needsConfirmation: true }
+    const profile = await fetchProfile(data.user.id, data.user.email ?? clean.email)
+    return { profile, needsConfirmation: false }
+  },
+
+  async signOut() {
+    const client = requireClient()
+    const { error } = await client.auth.signOut()
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async updateProfile(input) {
+    const clean = validateProfile(input)
+    const client = requireClient()
+    const me = await currentUser()
+    const { data, error } = await client
+      .from('profiles')
+      .update({
+        display_name: clean.displayName,
+        handle: clean.handle,
+        avatar_color: clean.avatarColor,
+      })
+      .eq('id', me.id)
+      .select('id, display_name, handle, avatar_color, created_at')
+      .maybeSingle()
+    if (error) throw new AppError(friendlyError(error))
+    if (!data) throw new AppError('Your profile could not be updated.')
+    return mapProfile(data as ProfileRow, me.email)
+  },
+
+  async loadSnapshot() {
+    const client = requireClient()
+    await currentUser()
+    const [restaurantsRes, dishesRes, friendsRes, recsRes, wantRes] = await Promise.all([
+      client
+        .from('restaurants')
+        .select(`${restaurantColumns}, creator:profiles!restaurants_created_by_fkey (${profileEmbed})`)
+        .order('updated_at', { ascending: false }),
+      client
+        .from('dish_entries')
+        .select(`
+          id, user_id, restaurant_id, dish_name, category, verdict, rating, must_order_again, notes, tried_at, created_at, updated_at,
+          author:profiles!dish_entries_user_id_fkey (${profileEmbed}),
+          restaurant:restaurants!dish_entries_restaurant_id_fkey (${restaurantColumns})
+        `)
+        .order('tried_at', { ascending: false }),
+      client
+        .from('friendships')
+        .select(`
+          id, requester_id, addressee_id, status, created_at, updated_at,
+          requester:profiles!friendships_requester_id_fkey (${profileEmbed}),
+          addressee:profiles!friendships_addressee_id_fkey (${profileEmbed})
+        `)
+        .order('created_at', { ascending: false }),
+      client
+        .from('recommendations')
+        .select(`
+          id, from_user_id, to_user_id, restaurant_id, dish_name, note, dish_entry_id, created_at,
+          from_user:profiles!recommendations_from_user_id_fkey (${profileEmbed}),
+          to_user:profiles!recommendations_to_user_id_fkey (${profileEmbed}),
+          restaurant:restaurants!recommendations_restaurant_id_fkey (id, name, cuisine, neighborhood)
+        `)
+        .order('created_at', { ascending: false }),
+      client
+        .from('want_to_try')
+        .select(`
+          id, user_id, restaurant_id, dish_name, note, recommendation_id, created_at,
+          restaurant:restaurants!want_to_try_restaurant_id_fkey (id, name, cuisine, neighborhood)
+        `)
+        .order('created_at', { ascending: false }),
+    ])
+    raise(restaurantsRes.error)
+    raise(dishesRes.error)
+    raise(friendsRes.error)
+    raise(recsRes.error)
+    raise(wantRes.error)
+    const snapshot: Snapshot = {
+      restaurants: ((restaurantsRes.data ?? []) as RestaurantRow[]).map(mapRestaurant),
+      dishes: ((dishesRes.data ?? []) as DishRow[]).map(mapDish),
+      friendships: ((friendsRes.data ?? []) as FriendshipRow[]).map(mapFriendship),
+      recommendations: ((recsRes.data ?? []) as RecommendationRow[]).map(mapRecommendation),
+      wantToTry: ((wantRes.data ?? []) as WantRow[]).map(mapWant),
+    }
+    return snapshot
+  },
+
+  async saveRestaurant(input, id) {
+    const clean = validateRestaurant(input)
+    const client = requireClient()
+    const me = await currentUser()
+    const duplicate = await client.from('restaurants').select('id, name')
+    if (duplicate.error) throw new AppError(friendlyError(duplicate.error))
+    const clash = ((duplicate.data ?? []) as { id: string; name: string }[]).find(
+      (restaurant) => restaurant.name.trim().toLowerCase() === clean.name.toLowerCase() && restaurant.id !== id,
+    )
+    if (clash) throw new AppError(`${clash.name} is already on the list. Open that place instead of adding it twice.`)
+
+    if (id) {
+      const { data, error } = await client
+        .from('restaurants')
+        .update(cleanColumns(clean))
+        .eq('id', id)
+        .select(restaurantColumns)
+        .maybeSingle()
+      if (error) throw new AppError(friendlyError(error))
+      if (!data) throw new AppError('You can only edit a restaurant you added.')
+      return mapRestaurant(data as RestaurantRow)
+    }
+    const { data, error } = await client
+      .from('restaurants')
+      .insert({ ...cleanColumns(clean), created_by: me.id })
+      .select(restaurantColumns)
+      .single()
+    if (error) throw new AppError(friendlyError(error))
+    return mapRestaurant(data as RestaurantRow)
+  },
+
+  async deleteRestaurant(id) {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.from('restaurants').delete().eq('id', id).select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('You can only delete a restaurant you added.')
+  },
+
+  async saveDish(input, id) {
+    const clean = validateDish(input)
+    const client = requireClient()
+    const me = await currentUser()
+    const payload = {
+      restaurant_id: clean.restaurantId,
+      dish_name: clean.dishName,
+      category: clean.category,
+      verdict: clean.verdict,
+      rating: clean.rating,
+      must_order_again: clean.mustOrderAgain,
+      notes: clean.notes,
+      tried_at: clean.triedAt,
+    }
+    if (id) {
+      const { data, error } = await client.from('dish_entries').update(payload).eq('id', id).eq('user_id', me.id).select('id')
+      if (error) throw new AppError(friendlyError(error))
+      if (!data || data.length === 0) throw new AppError('You can only edit a dish you logged.')
+      return
+    }
+    const { error } = await client.from('dish_entries').insert({ ...payload, user_id: me.id })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async deleteDish(id) {
+    const client = requireClient()
+    const me = await currentUser()
+    const { data, error } = await client.from('dish_entries').delete().eq('id', id).eq('user_id', me.id).select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('You can only delete a dish you logged.')
+  },
+
+  async sendFriendRequest(handle) {
+    const cleanHandle = normalizeHandle(handle)
+    if (!/^[a-z0-9_]{3,20}$/.test(cleanHandle)) {
+      throw new AppError('Handles are 3–20 characters: letters, numbers, and underscores.')
+    }
+    const client = requireClient()
+    const me = await currentUser()
+    const profileRes = await client.from('profiles').select('id, handle').eq('handle', cleanHandle).maybeSingle()
+    if (profileRes.error) throw new AppError(friendlyError(profileRes.error))
+    if (!profileRes.data) throw new AppError(`No one with @${cleanHandle} is here yet.`)
+    if (profileRes.data.id === me.id) throw new AppError('That’s you — no need to add yourself.')
+    const friendsRes = await client.from('friendships').select('id, requester_id, addressee_id, status')
+    if (friendsRes.error) throw new AppError(friendlyError(friendsRes.error))
+    const existing = (friendsRes.data ?? []).find(
+      (friendship) =>
+        (friendship.requester_id === me.id && friendship.addressee_id === profileRes.data!.id) ||
+        (friendship.requester_id === profileRes.data!.id && friendship.addressee_id === me.id),
+    )
+    if (existing?.status === 'accepted') throw new AppError(`You’re already friends with @${cleanHandle}.`)
+    if (existing?.requester_id === me.id) throw new AppError('You already sent that request.')
+    if (existing) throw new AppError('They already asked you. Accept the request instead.')
+    const { error } = await client.from('friendships').insert({
+      requester_id: me.id,
+      addressee_id: profileRes.data.id,
+      status: 'pending',
+    })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async acceptFriendRequest(id) {
+    const client = requireClient()
+    const me = await currentUser()
+    const { data, error } = await client
+      .from('friendships')
+      .update({ status: 'accepted' })
+      .eq('id', id)
+      .eq('addressee_id', me.id)
+      .eq('status', 'pending')
+      .select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('That request isn’t waiting on you.')
+  },
+
+  async removeFriendship(id) {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.from('friendships').delete().eq('id', id).select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('That friendship is not yours to change.')
+  },
+
+  async sendRecommendation(input) {
+    const clean = validateRecommendation(input)
+    const client = requireClient()
+    const me = await currentUser()
+    if (clean.toUserId === me.id) throw new AppError('Pick a friend, not yourself.')
+    const friendsRes = await client.from('friendships').select('requester_id, addressee_id, status').eq('status', 'accepted')
+    if (friendsRes.error) throw new AppError(friendlyError(friendsRes.error))
+    const friends = (friendsRes.data ?? []).some(
+      (friendship) =>
+        (friendship.requester_id === me.id && friendship.addressee_id === clean.toUserId) ||
+        (friendship.requester_id === clean.toUserId && friendship.addressee_id === me.id),
+    )
+    if (!friends) throw new AppError('You can only recommend a dish to a friend.')
+    const { error } = await client.from('recommendations').insert({
+      from_user_id: me.id,
+      to_user_id: clean.toUserId,
+      restaurant_id: clean.restaurantId,
+      dish_name: clean.dishName,
+      note: clean.note,
+      dish_entry_id: clean.dishEntryId,
+    })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async dismissRecommendation(id) {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.from('recommendations').delete().eq('id', id).select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('That recommendation is not yours.')
+  },
+
+  async saveWantToTry(input) {
+    const clean = validateWantToTry(input)
+    const client = requireClient()
+    const me = await currentUser()
+    const { error } = await client.from('want_to_try').insert({
+      user_id: me.id,
+      restaurant_id: clean.restaurantId,
+      dish_name: clean.dishName,
+      note: clean.note,
+      recommendation_id: clean.recommendationId,
+    })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async removeWantToTry(id) {
+    const client = requireClient()
+    const me = await currentUser()
+    const { data, error } = await client.from('want_to_try').delete().eq('id', id).eq('user_id', me.id).select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('That item is not on your list.')
+  },
+} satisfies AppApi
+
+function cleanColumns(input: { name: string; cuisine: string; neighborhood: string; notes: string }) {
+  return {
+    name: input.name,
+    cuisine: input.cuisine,
+    neighborhood: input.neighborhood,
+    notes: input.notes,
+  }
+}
