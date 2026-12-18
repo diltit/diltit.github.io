@@ -199,7 +199,7 @@ export function RestaurantsPage() {
                   {people.length > 0 ? (
                     <div className="flex -space-x-2">
                       {people.slice(0, 3).map((person) => (
-                        <Avatar key={person.id} name={person.displayName} color={person.avatarColor} size="sm" className="ring-2 ring-cream" />
+                        <Avatar key={person.id} name={person.displayName} color={person.avatarColor} src={person.avatarUrl} size="sm" className="ring-2 ring-cream" />
                       ))}
                     </div>
                   ) : null}

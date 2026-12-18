@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
 import { ConfirmModal } from '../components/Modal'
@@ -7,25 +7,51 @@ import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
 import { api, demoMode } from '../lib/api'
+import { prepareAvatarImage } from '../lib/avatarImage'
 import { AVATAR_COLORS } from '../lib/constants'
 import { messageFrom } from '../lib/errors'
 import { cx } from '../lib/format'
 import { usePageTitle } from '../lib/usePageTitle'
 
 export function ProfilePage() {
-  const { user, updateProfile, signOut, reload } = useAuth()
+  const { user, updateProfile, uploadAvatar, removeAvatar, signOut, reload } = useAuth()
   const { refresh } = useData()
   const toast = useToast()
   const navigate = useNavigate()
+  const fileRef = useRef<HTMLInputElement>(null)
   const [displayName, setDisplayName] = useState(user?.displayName ?? '')
   const [handle, setHandle] = useState(user?.handle ?? '')
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor ?? AVATAR_COLORS[0].value)
   const [error, setError] = useState<string | null>(null)
+  const [photoError, setPhotoError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoProgress, setPhotoProgress] = useState<string | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
   usePageTitle('You')
 
   if (!user) return null
+
+  async function onPickPhoto(file: File | undefined) {
+    if (!file) return
+    setPhotoBusy(true)
+    setPhotoError(null)
+    setPhotoProgress('Preparing photo…')
+    try {
+      const prepared = await prepareAvatarImage(file)
+      setPhotoProgress('Uploading…')
+      await uploadAvatar(prepared)
+      await refresh()
+      toast('Profile photo saved')
+    } catch (caught) {
+      setPhotoError(messageFrom(caught))
+    } finally {
+      setPhotoBusy(false)
+      setPhotoProgress(null)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -33,13 +59,56 @@ export function ProfilePage() {
         <h1>You</h1>
         <p className="mt-1 text-sm text-muted">This is how friends see you on a dish.</p>
       </div>
-      <div className="card flex items-center gap-4 p-5">
-        <Avatar name={displayName || user.displayName} color={avatarColor} size="lg" />
-        <div>
+      <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+        <button
+          type="button"
+          className="self-start rounded-full"
+          data-testid="profile-avatar-button"
+          aria-label="Change photo"
+          onClick={() => fileRef.current?.click()}
+          disabled={photoBusy}
+        >
+          <Avatar name={displayName || user.displayName} color={avatarColor} src={user.avatarUrl} size="lg" />
+        </button>
+        <div className="min-w-0 flex-1">
           <p className="font-serif text-2xl">{displayName || user.displayName}</p>
           <p className="text-muted">@{handle || user.handle}</p>
           {user.email ? <p className="mt-1 text-sm text-muted">{user.email}</p> : null}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="change-photo"
+              disabled={photoBusy}
+              onClick={() => fileRef.current?.click()}
+            >
+              {user.avatarUrl ? 'Change photo' : 'Upload photo'}
+            </button>
+            {user.avatarUrl ? (
+              <button
+                type="button"
+                className="btn-ghost text-clay"
+                data-testid="remove-photo"
+                disabled={photoBusy}
+                onClick={() => setConfirmRemove(true)}
+              >
+                Remove photo
+              </button>
+            ) : null}
+          </div>
+          {photoProgress ? <p className="mt-2 text-sm text-muted">{photoProgress}</p> : null}
+          <FormError message={photoError} />
         </div>
+        <input
+          ref={fileRef}
+          className="sr-only"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          data-testid="avatar-file-input"
+          onChange={(event) => {
+            void onPickPhoto(event.target.files?.[0])
+          }}
+        />
       </div>
       <form
         className="space-y-4"
@@ -96,7 +165,7 @@ export function ProfilePage() {
           {saving ? 'Saving…' : 'Save profile'}
         </button>
       </form>
-      {demoMode ? <p className="text-sm text-muted">Demo Mode keeps this profile in this browser only.</p> : null}
+      {demoMode ? <p className="text-sm text-muted">Demo Mode keeps this profile and photo in this browser only.</p> : null}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -113,6 +182,28 @@ export function ProfilePage() {
           </button>
         ) : null}
       </div>
+      {confirmRemove ? (
+        <ConfirmModal
+          title="Remove your photo?"
+          body="Friends will see your initials again until you upload another picture."
+          confirmLabel="Remove photo"
+          onClose={() => setConfirmRemove(false)}
+          onConfirm={async () => {
+            setPhotoBusy(true)
+            setPhotoError(null)
+            try {
+              await removeAvatar()
+              await refresh()
+              toast('Profile photo removed')
+            } catch (caught) {
+              setPhotoError(messageFrom(caught))
+              throw caught
+            } finally {
+              setPhotoBusy(false)
+            }
+          }}
+        />
+      ) : null}
       {confirmReset ? (
         <ConfirmModal
           title="Reset the sample notebook?"

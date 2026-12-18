@@ -37,9 +37,12 @@ Refreshing a page such as a restaurant still opens the app. The build copies `in
 2. In that project, open the **SQL Editor**.
 3. Start a new query, paste the whole file `supabase/schema.sql`, and run it.
 
-That file creates the tables (`profiles`, `restaurants`, `dish_entries`, `friendships`, `recommendations`, `want_to_try`, `groups`, `group_members`, `group_recommendations`), indexes, a trigger that makes a profile when someone signs up, and row level security so people only see what they should.
+That file creates the tables (`profiles`, `restaurants`, `dish_entries`, `friendships`, `recommendations`, `want_to_try`, `groups`, `group_members`, `group_recommendations`), indexes, a trigger that makes a profile when someone signs up, a public `avatars` storage bucket, and row level security so people only see what they should.
 
-If the database was already created from an older copy of `schema.sql`, open the SQL Editor and run `supabase/migrations/002_city_state_and_groups.sql` instead of starting over. That adds city and state, groups, and the new row rules without deleting existing restaurants or the old neighborhood values.
+If the database was already created from an older copy of `schema.sql`, open the SQL Editor and run the newer migration files instead of starting over:
+
+- `supabase/migrations/002_city_state_and_groups.sql` adds city and state, groups, and the new row rules without deleting existing restaurants or the old neighborhood values.
+- `supabase/migrations/003_avatars_and_discover.sql` adds profile photos, the `avatars` storage bucket and its policies, and optional restaurant latitude and longitude. It does not delete existing rows.
 
 For a friend group that wants to sign in right away: open **Authentication → Providers → Email** and turn off **Confirm email**. If you leave it on, the app replaces the sign-up form with a confirmation screen and asks people to check their inbox before they can sign in.
 
@@ -61,13 +64,14 @@ If the published site still says Demo Mode, the keys were empty when it was buil
 
 ## What you can do
 
-- Sign up, sign in, and sign out. Your profile has a name, a unique `@handle`, and a color.
+- Sign up, sign in, and sign out. Your profile has a name, a unique `@handle`, a color, and an optional photo.
 - Add and edit restaurants (name, cuisine, city, state, a shared note) and search or filter them by city and state. Older neighborhood notes stay in the database and still show until a city is added.
 - Log a dish: category, a Loved it / Liked it / Skip it verdict, an optional 1–5 rating, “Must order again”, notes, and the date.
 - Filter by restaurant, dish, cuisine, city, state, or verdict.
 - Send a friend request by `@handle`, accept it, and see each other’s dishes on the restaurant page.
 - Create a group, request to join one, and — as an admin — approve requests, remove members, or promote another admin. Inside a group you belong to, filter the group’s recommendations and loved dishes by city and state.
 - Recommend a specific dish to a friend or to a group, read incoming and sent recommendations, and save one to a Want to Try list.
+- Open Discover on the Recs page to browse loved dishes and recommendations from friends and groups. Filter by city and state, or use Near Me to fill those filters from your current location.
 
 ## Scripts
 

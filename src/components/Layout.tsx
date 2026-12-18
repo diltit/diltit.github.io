@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { demoMode } from '../lib/config'
 import { cx } from '../lib/format'
+import { Avatar } from './Avatar'
 import { Mark } from './Mark'
 
 const DISMISS_KEY = 'diltit.demoBanner.dismissed'
@@ -34,11 +35,16 @@ export function AppShell({ showNav, children }: { showNav: boolean; children: Re
       {showNav ? <Sidebar recs={incomingRecs} friends={incomingFriends} /> : null}
       <div className="min-w-0">
         {showNav ? (
-          <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-line/80 bg-paper/90 px-4 py-3 backdrop-blur lg:hidden">
+          <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-line/80 bg-paper/90 px-4 py-3 backdrop-blur lg:hidden">
             <Link to="/" className="flex items-center gap-2.5">
               <Mark className="h-10 w-10" />
               <span className="font-serif text-lg leading-none">Did I Like That?</span>
             </Link>
+            {user ? (
+              <Link to="/profile" aria-label="Your profile" data-testid="header-avatar">
+                <Avatar name={user.displayName} color={user.avatarColor} src={user.avatarUrl} size="sm" />
+              </Link>
+            ) : null}
           </header>
         ) : (
           <header className="flex items-center px-4 py-4">
@@ -101,6 +107,7 @@ function DemoBanner() {
 }
 
 function Sidebar({ recs, friends }: { recs: number; friends: number }) {
+  const { user } = useAuth()
   return (
     <aside className="sticky top-0 hidden h-screen flex-col border-r border-line bg-cream/80 px-4 py-6 lg:flex">
       <Link to="/" className="flex items-center gap-2.5 px-2">
@@ -114,6 +121,15 @@ function Sidebar({ recs, friends }: { recs: number; friends: number }) {
         <SideLink to="/friends" label="Friends" icon={Users} count={friends} />
         <SideLink to="/profile" label="You" icon={CircleUser} />
       </nav>
+      {user ? (
+        <Link to="/profile" className="mt-auto flex items-center gap-3 rounded-2xl px-2 py-2 hover:bg-ink/5" data-testid="sidebar-avatar">
+          <Avatar name={user.displayName} color={user.avatarColor} src={user.avatarUrl} />
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold">{user.displayName}</span>
+            <span className="block truncate text-xs text-muted">@{user.handle}</span>
+          </span>
+        </Link>
+      ) : null}
     </aside>
   )
 }

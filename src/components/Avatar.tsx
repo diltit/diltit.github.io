@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { cx, initials } from '../lib/format'
 
 const sizes = {
@@ -9,14 +10,33 @@ const sizes = {
 export function Avatar({
   name,
   color,
+  src,
   size = 'md',
   className,
 }: {
   name: string
   color: string
+  src?: string | null
   size?: keyof typeof sizes
   className?: string
 }) {
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    setFailed(false)
+  }, [src])
+
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt=""
+        className={cx('inline-block shrink-0 rounded-full object-cover', sizes[size], className)}
+        onError={() => setFailed(true)}
+      />
+    )
+  }
+
   return (
     <span
       className={cx('inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white', sizes[size], className)}

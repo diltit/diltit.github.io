@@ -2,8 +2,9 @@
 -- Run this entire file once in the Supabase SQL Editor (New query, paste, Run).
 -- It is safe to run again: functions, policies, and triggers are replaced.
 -- It does not delete existing rows.
--- Fresh installs get city, state, groups, and the row rules below.
--- An existing database can run supabase/migrations/002_city_state_and_groups.sql instead.
+-- Fresh installs get city, state, groups, profile photos, restaurant coordinates, and the row rules below.
+-- An existing database can run supabase/migrations/002_city_state_and_groups.sql
+-- and then supabase/migrations/003_avatars_and_discover.sql instead of starting over.
 
 create schema if not exists extensions;
 
@@ -107,13 +108,25 @@ create table if not exists public.profiles (
   display_name text not null,
   handle text not null,
   avatar_color text not null default '#9E3F22',
+  avatar_url text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint profiles_handle_format check (handle ~ '^[a-z0-9_]{3,20}$'),
   constraint profiles_handle_unique unique (handle),
   constraint profiles_display_name_length check (char_length(btrim(display_name)) between 1 and 40),
-  constraint profiles_avatar_color_format check (avatar_color ~ '^#[0-9A-Fa-f]{6}$')
+  constraint profiles_avatar_color_format check (avatar_color ~ '^#[0-9A-Fa-f]{6}$'),
+  constraint profiles_avatar_url_length check (avatar_url is null or char_length(avatar_url) <= 2048)
 );
+
+alter table public.profiles add column if not exists avatar_url text;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'profiles_avatar_url_length') then
+    alter table public.profiles
+      add constraint profiles_avatar_url_length check (avatar_url is null or char_length(avatar_url) <= 2048);
+  end if;
+end $$;
 
 -- Shared places. Dish logs stay personal; the restaurant record is the page friends gather on.
 create table if not exists public.restaurants (
@@ -126,6 +139,9 @@ create table if not exists public.restaurants (
   -- Kept so older rows are not wiped. The app edits city and state instead.
   neighborhood text not null default '',
   notes text not null default '',
+  -- Optional. Left empty until a later proximity or partner-offer feature fills them in.
+  latitude double precision,
+  longitude double precision,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint restaurants_name_length check (char_length(btrim(name)) between 1 and 80),
@@ -133,7 +149,13 @@ create table if not exists public.restaurants (
   constraint restaurants_city_length check (char_length(city) <= 80),
   constraint restaurants_state_length check (char_length(state) <= 40),
   constraint restaurants_neighborhood_length check (char_length(neighborhood) <= 80),
-  constraint restaurants_notes_length check (char_length(notes) <= 500)
+  constraint restaurants_notes_length check (char_length(notes) <= 500),
+  constraint restaurants_latitude_range check (latitude is null or (latitude >= -90 and latitude <= 90)),
+  constraint restaurants_longitude_range check (longitude is null or (longitude >= -180 and longitude <= 180)),
+  constraint restaurants_coords_pair check (
+    (latitude is null and longitude is null)
+    or (latitude is not null and longitude is not null)
+  )
 );
 
 -- Upgrade path when restaurants already existed without city and state.
@@ -155,6 +177,28 @@ begin
   if not exists (select 1 from pg_constraint where conname = 'restaurants_state_length') then
     alter table public.restaurants
       add constraint restaurants_state_length check (char_length(state) <= 40);
+  end if;
+end $$;
+
+alter table public.restaurants add column if not exists latitude double precision;
+alter table public.restaurants add column if not exists longitude double precision;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'restaurants_latitude_range') then
+    alter table public.restaurants
+      add constraint restaurants_latitude_range check (latitude is null or (latitude >= -90 and latitude <= 90));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'restaurants_longitude_range') then
+    alter table public.restaurants
+      add constraint restaurants_longitude_range check (longitude is null or (longitude >= -180 and longitude <= 180));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'restaurants_coords_pair') then
+    alter table public.restaurants
+      add constraint restaurants_coords_pair check (
+        (latitude is null and longitude is null)
+        or (latitude is not null and longitude is not null)
+      );
   end if;
 end $$;
 
@@ -272,6 +316,9 @@ create index if not exists restaurants_cuisine_idx on public.restaurants (lower(
 create index if not exists restaurants_state_idx on public.restaurants (lower(state));
 create index if not exists restaurants_city_state_idx on public.restaurants (lower(state), lower(city));
 create index if not exists restaurants_city_trgm_idx on public.restaurants using gin (city extensions.gin_trgm_ops);
+create index if not exists restaurants_coords_idx
+  on public.restaurants (latitude, longitude)
+  where latitude is not null and longitude is not null;
 
 create index if not exists dish_entries_user_idx on public.dish_entries (user_id);
 create index if not exists dish_entries_restaurant_idx on public.dish_entries (restaurant_id);
@@ -796,3 +843,56 @@ grant execute on function private.guard_group_member() to authenticated, service
 
 revoke all on function private.freeze_group_owner() from public, anon;
 grant execute on function private.freeze_group_owner() to authenticated, service_role;
+
+-- Profile photos live in a public bucket. Anyone with the URL can view a photo.
+-- Uploads still require a signed-in user writing into their own user-id folder.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'avatars',
+  'avatars',
+  true,
+  2097152,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Public read avatars" on storage.objects;
+create policy "Public read avatars"
+  on storage.objects for select
+  to anon, authenticated
+  using (bucket_id = 'avatars');
+
+drop policy if exists "Users upload own avatar" on storage.objects;
+create policy "Users upload own avatar"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "Users update own avatar" on storage.objects;
+create policy "Users update own avatar"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  )
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "Users delete own avatar" on storage.objects;
+create policy "Users delete own avatar"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );

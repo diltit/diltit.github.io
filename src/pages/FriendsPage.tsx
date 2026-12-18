@@ -109,7 +109,7 @@ export function FriendsPage() {
             const name = person?.displayName ?? 'Someone'
             return (
               <article key={request.id} className="card flex flex-wrap items-center gap-3 px-4 py-3">
-                {person ? <Avatar name={person.displayName} color={person.avatarColor} /> : null}
+                {person ? <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} /> : null}
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{name}</p>
                   {person ? <p className="text-sm text-muted">@{person.handle}</p> : null}
@@ -154,7 +154,7 @@ export function FriendsPage() {
             const name = person?.displayName ?? 'Someone'
             return (
               <article key={request.id} className="card flex items-center gap-3 px-4 py-3">
-                {person ? <Avatar name={person.displayName} color={person.avatarColor} /> : null}
+                {person ? <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} /> : null}
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{name}</p>
                   <p className="text-sm text-muted">{person ? `@${person.handle} · ` : ''}Waiting for them</p>
@@ -186,7 +186,7 @@ export function FriendsPage() {
         ) : (
           data.friends.map((friend) => (
             <article key={friend.id} className="card flex items-center gap-3 px-4 py-3">
-              <Avatar name={friend.displayName} color={friend.avatarColor} />
+              <Avatar name={friend.displayName} color={friend.avatarColor} src={friend.avatarUrl} />
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">{friend.displayName}</p>
                 <p className="text-sm text-muted">@{friend.handle}</p>

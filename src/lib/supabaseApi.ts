@@ -23,6 +23,7 @@ interface ProfileRow {
   display_name: string
   handle: string
   avatar_color: string
+  avatar_url?: string | null
   created_at?: string
 }
 
@@ -35,6 +36,8 @@ interface RestaurantRow {
   state: string
   neighborhood: string
   notes: string
+  latitude?: number | null
+  longitude?: number | null
   created_at: string
   updated_at: string
   creator?: ProfileRow | ProfileRow[] | null
@@ -131,8 +134,9 @@ interface GroupRecommendationRow {
 
 type BriefRestaurantRow = Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'city' | 'state' | 'neighborhood'>
 
-const profileEmbed = 'id, display_name, handle, avatar_color'
-const restaurantColumns = 'id, created_by, name, cuisine, city, state, neighborhood, notes, created_at, updated_at'
+const profileEmbed = 'id, display_name, handle, avatar_color, avatar_url'
+const restaurantColumns = 'id, created_by, name, cuisine, city, state, neighborhood, notes, latitude, longitude, created_at, updated_at'
+const profileColumns = 'id, display_name, handle, avatar_color, avatar_url, created_at'
 const briefRestaurantColumns = 'id, name, cuisine, city, state, neighborhood'
 
 function one<T>(value: T | T[] | null | undefined): T | null {
@@ -147,6 +151,7 @@ function mapPublic(row: ProfileRow | null): PublicProfile | undefined {
     displayName: row.display_name,
     handle: row.handle,
     avatarColor: row.avatar_color,
+    avatarUrl: row.avatar_url ?? null,
   }
 }
 
@@ -157,6 +162,7 @@ function mapProfile(row: ProfileRow, email?: string): Profile {
     displayName: row.display_name,
     handle: row.handle,
     avatarColor: row.avatar_color,
+    avatarUrl: row.avatar_url ?? null,
     createdAt: row.created_at ?? new Date().toISOString(),
   }
 }
@@ -171,6 +177,8 @@ function mapRestaurant(row: RestaurantRow): Restaurant {
     state: row.state ?? '',
     neighborhood: row.neighborhood ?? '',
     notes: row.notes,
+    latitude: row.latitude ?? null,
+    longitude: row.longitude ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     creator: mapPublic(one(row.creator)),
@@ -311,7 +319,7 @@ async function fetchProfile(userId: string, email?: string): Promise<Profile> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { data, error } = await client
       .from('profiles')
-      .select('id, display_name, handle, avatar_color, created_at')
+      .select(profileColumns)
       .eq('id', userId)
       .maybeSingle()
     if (error) throw new AppError(friendlyError(error))
@@ -384,10 +392,65 @@ export const supabaseApi = {
         avatar_color: clean.avatarColor,
       })
       .eq('id', me.id)
-      .select('id, display_name, handle, avatar_color, created_at')
+      .select(profileColumns)
       .maybeSingle()
     if (error) throw new AppError(friendlyError(error))
     if (!data) throw new AppError('Your profile could not be updated.')
+    return mapProfile(data as ProfileRow, me.email)
+  },
+
+  async uploadAvatar(image) {
+    const client = requireClient()
+    const me = await currentUser()
+    const type = image.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
+    const extension = type === 'image/webp' ? 'webp' : 'jpg'
+    const path = `${me.id}/avatar.${extension}`
+    const existing = await client.storage.from('avatars').list(me.id)
+    if (existing.error) throw new AppError(friendlyError(existing.error))
+    const stale = (existing.data ?? [])
+      .map((item) => `${me.id}/${item.name}`)
+      .filter((item) => item !== path)
+    if (stale.length > 0) {
+      const removed = await client.storage.from('avatars').remove(stale)
+      if (removed.error) throw new AppError(friendlyError(removed.error))
+    }
+    const uploaded = await client.storage.from('avatars').upload(path, image, {
+      upsert: true,
+      contentType: type,
+      cacheControl: '3600',
+    })
+    if (uploaded.error) throw new AppError(friendlyError(uploaded.error))
+    const publicUrl = client.storage.from('avatars').getPublicUrl(path).data.publicUrl
+    const avatarUrl = `${publicUrl}?v=${Date.now()}`
+    const { data, error } = await client
+      .from('profiles')
+      .update({ avatar_url: avatarUrl })
+      .eq('id', me.id)
+      .select(profileColumns)
+      .maybeSingle()
+    if (error) throw new AppError(friendlyError(error))
+    if (!data) throw new AppError('Your photo uploaded, but the profile could not be updated.')
+    return mapProfile(data as ProfileRow, me.email)
+  },
+
+  async removeAvatar() {
+    const client = requireClient()
+    const me = await currentUser()
+    const existing = await client.storage.from('avatars').list(me.id)
+    if (existing.error) throw new AppError(friendlyError(existing.error))
+    const paths = (existing.data ?? []).map((item) => `${me.id}/${item.name}`)
+    if (paths.length > 0) {
+      const removed = await client.storage.from('avatars').remove(paths)
+      if (removed.error) throw new AppError(friendlyError(removed.error))
+    }
+    const { data, error } = await client
+      .from('profiles')
+      .update({ avatar_url: null })
+      .eq('id', me.id)
+      .select(profileColumns)
+      .maybeSingle()
+    if (error) throw new AppError(friendlyError(error))
+    if (!data) throw new AppError('Your photo could not be removed.')
     return mapProfile(data as ProfileRow, me.email)
   },
 

@@ -9,11 +9,12 @@ import { usePageTitle } from '../lib/usePageTitle'
 import type { Recommendation } from '../types'
 import { Avatar } from '../components/Avatar'
 import { EmptyState } from '../components/ui'
+import { DiscoverPanel } from './DiscoverPanel'
 
-type Tab = 'inbox' | 'sent' | 'want'
+type Tab = 'discover' | 'inbox' | 'sent' | 'want'
 
 function parseTab(value: string | null): Tab {
-  if (value === 'sent' || value === 'want') return value
+  if (value === 'discover' || value === 'sent' || value === 'want') return value
   return 'inbox'
 }
 
@@ -43,11 +44,14 @@ export function RecommendationsPage() {
         <h1>Recommendations</h1>
         <p className="mt-1 text-sm text-muted">What to order, from people who already did.</p>
       </div>
-      <div className="grid grid-cols-3 gap-2 rounded-full bg-white p-1" role="tablist" aria-label="Recommendation lists">
+      <div className="grid grid-cols-2 gap-2 rounded-3xl bg-white p-1 sm:grid-cols-4 sm:rounded-full" role="tablist" aria-label="Recommendation lists">
+        <TabButton selected={tab === 'discover'} onClick={() => selectTab('discover')} label="Discover" testId="discover-tab" />
         <TabButton selected={tab === 'inbox'} onClick={() => selectTab('inbox')} label="For you" count={inbox.length} />
         <TabButton selected={tab === 'sent'} onClick={() => selectTab('sent')} label="Sent" count={sent.length} />
         <TabButton selected={tab === 'want'} onClick={() => selectTab('want')} label="Want to try" count={data.wantToTry.length} />
       </div>
+
+      {tab === 'discover' ? <DiscoverPanel /> : null}
 
       {tab === 'inbox' ? (
         inbox.length === 0 ? (
@@ -149,11 +153,24 @@ export function RecommendationsPage() {
   )
 }
 
-function TabButton({ selected, onClick, label, count }: { selected: boolean; onClick: () => void; label: string; count: number }) {
+function TabButton({
+  selected,
+  onClick,
+  label,
+  count = 0,
+  testId,
+}: {
+  selected: boolean
+  onClick: () => void
+  label: string
+  count?: number
+  testId?: string
+}) {
   return (
     <button
       type="button"
       role="tab"
+      data-testid={testId}
       aria-selected={selected}
       onClick={onClick}
       className={cx('min-h-11 rounded-full px-2 text-sm font-semibold', selected ? 'bg-ember text-white' : 'text-ink')}
@@ -185,7 +202,7 @@ function RecommendationCard({
   return (
     <article className="card px-4 py-4" data-testid="rec-card">
       <div className="flex items-center gap-2 text-sm text-muted">
-        {person ? <Avatar name={person.displayName} color={person.avatarColor} size="sm" /> : null}
+        {person ? <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} size="sm" /> : null}
         <span>
           {lead === 'you told' ? (
             <>
