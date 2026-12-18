@@ -1,2 +1,76 @@
-# diltit.github.io
-Diltit main
+# Did I Like That?
+
+A small web app for remembering the dishes you loved — and telling a friend exactly what to order.
+
+The site is meant to live at [https://diltit.github.io/](https://diltit.github.io/). Accounts and shared notes use [Supabase](https://supabase.com). Until those keys are added, the app runs in **Demo Mode**: a full notebook of sample restaurants, dishes, and friend recommendations, stored only in your browser.
+
+## Try it on your computer
+
+You need Node.js 20 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. You land as Eddie, with places already filled in. The password for every sample person (`eddie@demo.local`, `maya@demo.local`, `jordan@demo.local`, `sam@demo.local`) is `demo`.
+
+To point a local copy at your own Supabase project, copy `.env.example` to `.env.local`, paste the two values, and restart `npm run dev`.
+
+## Put it on the internet
+
+The live site is built by GitHub Actions and published with GitHub Pages. Do these three things in order.
+
+### 1. Turn on GitHub Pages
+
+1. Open this repository on GitHub.
+2. Go to **Settings → Pages**.
+3. Under **Build and deployment**, set **Source** to **GitHub Actions**.
+
+Every push to `main` runs `.github/workflows/deploy.yml`, which builds the app and publishes it. If the first run fails because Pages was still turned off, turn it on and re-run the workflow from the **Actions** tab.
+
+Refreshing a page such as a restaurant still opens the app. The build copies `index.html` to `404.html`, which is how GitHub Pages lets the app handle its own addresses.
+
+### 2. Create the database
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In that project, open the **SQL Editor**.
+3. Start a new query, paste the whole file `supabase/schema.sql`, and run it.
+
+That file creates the tables (`profiles`, `restaurants`, `dish_entries`, `friendships`, `recommendations`, `want_to_try`), indexes, a trigger that makes a profile when someone signs up, and row level security so people only see what they should.
+
+For a friend group that wants to sign in right away: open **Authentication → Providers → Email** and turn off **Confirm email**. If you leave it on, the app asks people to check their inbox before they can sign in.
+
+### 3. Give the site the two keys, then rebuild
+
+The site is built once per workflow run. The keys have to be present when that build happens.
+
+1. In Supabase, open **Project Settings → API**.
+2. Copy the **Project URL** and the **anon public** key. Use the anon key, never the `service_role` key.
+3. In the GitHub repository, go to **Settings → Secrets and variables → Actions**.
+4. Add a **variable** named `VITE_SUPABASE_URL` with the Project URL.
+5. Add a **secret** named `VITE_SUPABASE_ANON_KEY` with the anon key.
+   Either value can be a variable or a secret. The workflow checks both.
+6. Open the **Actions** tab and re-run **Deploy to GitHub Pages**.
+
+The anon key is designed to live in the browser. Protection comes from the row rules in `supabase/schema.sql`: you edit your own dishes, and friends can read them only after a request is accepted.
+
+If the published site still says Demo Mode, the keys were empty when it was built. Add them and re-run the workflow.
+
+## What you can do
+
+- Sign up, sign in, and sign out. Your profile has a name, a unique `@handle`, and a color.
+- Add and edit restaurants (name, cuisine, neighborhood, a shared note) and search them.
+- Log a dish: category, a Loved it / Liked it / Skip it verdict, an optional 1–5 rating, “Must order again”, notes, and the date.
+- Filter by restaurant, dish, cuisine, or verdict.
+- Send a friend request by `@handle`, accept it, and see each other’s dishes on the restaurant page.
+- Recommend a specific dish to a friend, read incoming and sent recommendations, and save one to a Want to Try list.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the local site |
+| `npm run typecheck` | Check TypeScript |
+| `npm run build` | Typecheck and build the site into `dist/` |
+| `npm run preview` | Serve the built site locally |
