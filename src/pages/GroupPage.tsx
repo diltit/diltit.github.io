@@ -146,7 +146,7 @@ export function GroupPage() {
           <h2>Waiting on you</h2>
           {pending.map((member) => (
             <article key={member.id} className="card flex flex-wrap items-center gap-3 px-4 py-3">
-              {member.profile ? <Avatar name={member.profile.displayName} color={member.profile.avatarColor} /> : null}
+              {member.profile ? <Avatar name={member.profile.displayName} color={member.profile.avatarColor} src={member.profile.avatarUrl} /> : null}
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">{member.profile?.displayName ?? 'Someone'}</p>
                 {member.profile ? <p className="text-sm text-muted">@{member.profile.handle}</p> : null}
@@ -310,7 +310,7 @@ function MemberRow({
   const person = member.profile
   return (
     <article className="card flex flex-wrap items-center gap-3 px-4 py-3">
-      {person ? <Avatar name={person.displayName} color={person.avatarColor} /> : null}
+      {person ? <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} /> : null}
       <div className="min-w-0 flex-1">
         <p className="font-semibold">{person?.displayName ?? 'Member'}{isYou ? ' (you)' : ''}</p>
         {person ? <p className="text-sm text-muted">@{person.handle}</p> : null}

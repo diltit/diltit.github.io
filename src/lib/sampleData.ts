@@ -1,4 +1,5 @@
 import type { DishEntry, FoodGroup, Friendship, GroupMember, GroupRecommendation, Recommendation, Restaurant, WantToTry } from '../types'
+import { demoAvatarDataUrl } from './demoAvatars'
 import { daysAgoISODate, daysAgoTimestamp } from './format'
 
 export interface DemoUser {
@@ -8,6 +9,7 @@ export interface DemoUser {
   displayName: string
   handle: string
   avatarColor: string
+  avatarUrl: string | null
   createdAt: string
 }
 
@@ -69,19 +71,19 @@ export const DEMO_EDDIE_ID = EDDIE
 export function createSeed(): DemoState {
   const users: DemoUser[] = [
     user(EDDIE, 'eddie@demo.local', 'Eddie', 'eddie', '#9E3F22', 40),
-    user(MAYA, 'maya@demo.local', 'Maya Chen', 'maya', '#2C5A38', 50),
-    user(JORDAN, 'jordan@demo.local', 'Jordan Hale', 'jordan', '#2C4564', 48),
+    user(MAYA, 'maya@demo.local', 'Maya Chen', 'maya', '#2C5A38', 50, demoAvatarDataUrl('MC', '#2C5A38', '#E5F0E6')),
+    user(JORDAN, 'jordan@demo.local', 'Jordan Hale', 'jordan', '#2C4564', 48, demoAvatarDataUrl('JH', '#2C4564', '#F6F0E6')),
     user(SAM, 'sam@demo.local', 'Sam Okonkwo', 'sam', '#A85A12', 36),
     user(PRIYA, 'priya@demo.local', 'Priya Shah', 'priya', '#593E66', 4),
   ]
 
   const restaurants: Restaurant[] = [
-    place(OSTERIA, EDDIE, 'Osteria Mare', 'Italian', 'San Francisco', 'CA', 'North Beach', 'Ask for the counter if there are two of you. They will tell you what to skip.', 30, 6),
-    place(LANTERN, MAYA, 'Lantern Room', 'Thai', 'San Francisco', 'CA', 'Mission', 'No reservations. Put your name in and walk to the park.', 20, 2),
-    place(COAL, EDDIE, 'Little Coal', 'Pizza', 'New York', 'NY', 'West Village', 'Cash only. They turn the oven down after 9.', 40, 15),
-    place(DAYLILY, MAYA, 'Daylily', 'Taiwanese', 'San Francisco', 'CA', 'Outer Sunset', 'The fermented chili is no joke. Maya can handle it.', 25, 8),
-    place(HARBOR, SAM, 'Harbor & Rye', 'Seafood', 'San Francisco', 'CA', 'Embarcadero', 'Sit outside if the wind is down. Oysters change daily.', 18, 4),
-    place(LORO, MAYA, 'Loro', 'Texas BBQ', 'Austin', 'TX', '', 'Order at the counter. The burnt ends go fast.', 12, 5),
+    place(OSTERIA, EDDIE, 'Osteria Mare', 'Italian', 'San Francisco', 'CA', 'North Beach', 'Ask for the counter if there are two of you. They will tell you what to skip.', 30, 6, 37.7999, -122.4075),
+    place(LANTERN, MAYA, 'Lantern Room', 'Thai', 'San Francisco', 'CA', 'Mission', 'No reservations. Put your name in and walk to the park.', 20, 2, 37.7599, -122.4148),
+    place(COAL, EDDIE, 'Little Coal', 'Pizza', 'New York', 'NY', 'West Village', 'Cash only. They turn the oven down after 9.', 40, 15, 40.7359, -74.0036),
+    place(DAYLILY, MAYA, 'Daylily', 'Taiwanese', 'San Francisco', 'CA', 'Outer Sunset', 'The fermented chili is no joke. Maya can handle it.', 25, 8, 37.7532, -122.4944),
+    place(HARBOR, SAM, 'Harbor & Rye', 'Seafood', 'San Francisco', 'CA', 'Embarcadero', 'Sit outside if the wind is down. Oysters change daily.', 18, 4, 37.7955, -122.3937),
+    place(LORO, MAYA, 'Loro', 'Texas BBQ', 'Austin', 'TX', '', 'Order at the counter. The burnt ends go fast.', 12, 5, 30.2849, -97.7431),
   ]
 
   const dishes: DishEntry[] = [
@@ -204,7 +206,15 @@ export function createSeed(): DemoState {
   }
 }
 
-function user(id: string, email: string, displayName: string, handle: string, avatarColor: string, daysAgo: number): DemoUser {
+function user(
+  id: string,
+  email: string,
+  displayName: string,
+  handle: string,
+  avatarColor: string,
+  daysAgo: number,
+  avatarUrl: string | null = null,
+): DemoUser {
   return {
     id,
     email,
@@ -212,6 +222,7 @@ function user(id: string, email: string, displayName: string, handle: string, av
     displayName,
     handle,
     avatarColor,
+    avatarUrl,
     createdAt: daysAgoTimestamp(daysAgo),
   }
 }
@@ -227,6 +238,8 @@ function place(
   notes: string,
   createdDaysAgo: number,
   updatedDaysAgo: number,
+  latitude: number | null = null,
+  longitude: number | null = null,
 ): Restaurant {
   return {
     id,
@@ -237,6 +250,8 @@ function place(
     state,
     neighborhood,
     notes,
+    latitude,
+    longitude,
     createdAt: daysAgoTimestamp(createdDaysAgo),
     updatedAt: daysAgoTimestamp(updatedDaysAgo),
   }

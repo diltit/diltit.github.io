@@ -90,7 +90,7 @@ export function RestaurantPage() {
         {restaurant.notes ? <p className="mt-3 max-w-xl text-sm leading-relaxed">{restaurant.notes}</p> : null}
         {restaurant.creator ? (
           <p className="mt-3 flex items-center gap-2 text-sm text-muted">
-            <Avatar name={restaurant.creator.displayName} color={restaurant.creator.avatarColor} size="sm" />
+            <Avatar name={restaurant.creator.displayName} color={restaurant.creator.avatarColor} src={restaurant.creator.avatarUrl} size="sm" />
             Added by {owner ? 'you' : restaurant.creator.displayName}
           </p>
         ) : null}
@@ -165,7 +165,7 @@ export function RestaurantPage() {
           friendGroups.map((group) => (
             <div key={group.profile.id} className="space-y-3">
               <p className="flex items-center gap-2 text-sm font-semibold">
-                <Avatar name={group.profile.displayName} color={group.profile.avatarColor} size="sm" />
+                <Avatar name={group.profile.displayName} color={group.profile.avatarColor} src={group.profile.avatarUrl} size="sm" />
                 {group.profile.displayName}
                 <span className="font-normal text-muted">@{group.profile.handle}</span>
               </p>

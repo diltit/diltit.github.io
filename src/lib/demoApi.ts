@@ -2,10 +2,11 @@ import type { AppApi, DishEntry, FoodGroup, Friendship, GroupMember, GroupRecomm
 import { colorFromHandle } from './constants'
 import { AppError } from './errors'
 import { sameDishName } from './format'
+import { blobToDataUrl } from './avatarImage'
 import { createSeed, type DemoState, type DemoUser } from './sampleData'
 import { validateDish, validateGroup, validateGroupRecommendation, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
 
-export const DEMO_STORAGE_KEY = 'diltit.demo.v2'
+export const DEMO_STORAGE_KEY = 'diltit.demo.v3'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -57,6 +58,7 @@ function toProfile(user: DemoUser): Profile {
     displayName: user.displayName,
     handle: user.handle,
     avatarColor: user.avatarColor,
+    avatarUrl: user.avatarUrl ?? null,
     createdAt: user.createdAt,
   }
 }
@@ -67,6 +69,7 @@ function toPublic(user: DemoUser): PublicProfile {
     displayName: user.displayName,
     handle: user.handle,
     avatarColor: user.avatarColor,
+    avatarUrl: user.avatarUrl ?? null,
   }
 }
 
@@ -232,6 +235,7 @@ export const demoApi = {
       displayName: clean.displayName,
       handle: clean.handle,
       avatarColor: colorFromHandle(clean.handle),
+      avatarUrl: null,
       createdAt: nowIso(),
     }
     state.users.push(user)
@@ -255,6 +259,22 @@ export const demoApi = {
     user.displayName = clean.displayName
     user.handle = clean.handle
     user.avatarColor = clean.avatarColor
+    persist(state)
+    return toProfile(user)
+  },
+
+  async uploadAvatar(image) {
+    const state = load()
+    const user = requireUser(state)
+    user.avatarUrl = await blobToDataUrl(image)
+    persist(state)
+    return toProfile(user)
+  },
+
+  async removeAvatar() {
+    const state = load()
+    const user = requireUser(state)
+    user.avatarUrl = null
     persist(state)
     return toProfile(user)
   },
@@ -292,6 +312,8 @@ export const demoApi = {
       createdBy: user.id,
       ...clean,
       neighborhood: '',
+      latitude: null,
+      longitude: null,
       createdAt: stamp,
       updatedAt: stamp,
     }

@@ -9,6 +9,7 @@ export interface PublicProfile {
   displayName: string
   handle: string
   avatarColor: string
+  avatarUrl: string | null
 }
 
 export interface Profile extends PublicProfile {
@@ -25,6 +26,8 @@ export interface Restaurant {
   state: string
   neighborhood: string
   notes: string
+  latitude: number | null
+  longitude: number | null
   createdAt: string
   updatedAt: string
   creator?: PublicProfile
@@ -203,6 +206,8 @@ export interface AppApi {
   signUp(input: SignUpInput): Promise<SignUpResult>
   signOut(): Promise<void>
   updateProfile(input: ProfileInput): Promise<Profile>
+  uploadAvatar(image: Blob): Promise<Profile>
+  removeAvatar(): Promise<Profile>
   loadSnapshot(): Promise<Snapshot>
   saveRestaurant(input: RestaurantInput, id?: string): Promise<Restaurant>
   deleteRestaurant(id: string): Promise<void>

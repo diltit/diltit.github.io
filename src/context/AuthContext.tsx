@@ -11,6 +11,8 @@ interface AuthValue {
   signUp: (input: SignUpInput) => Promise<SignUpResult>
   signOut: () => Promise<void>
   updateProfile: (input: ProfileInput) => Promise<void>
+  uploadAvatar: (image: Blob) => Promise<void>
+  removeAvatar: () => Promise<void>
   reload: () => Promise<void>
 }
 
@@ -72,8 +74,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(profile)
   }, [])
 
+  const uploadAvatar = useCallback(async (image: Blob) => {
+    const profile = await api.uploadAvatar(image)
+    setUser(profile)
+  }, [])
+
+  const removeAvatar = useCallback(async () => {
+    const profile = await api.removeAvatar()
+    setUser(profile)
+  }, [])
+
   return (
-    <AuthContext.Provider value={{ ready, bootError, user, signIn, signUp, signOut, updateProfile, reload }}>
+    <AuthContext.Provider value={{ ready, bootError, user, signIn, signUp, signOut, updateProfile, uploadAvatar, removeAvatar, reload }}>
       {children}
     </AuthContext.Provider>
   )

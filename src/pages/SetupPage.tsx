@@ -21,7 +21,7 @@ export function SetupPage() {
       <Step
         n="2"
         title="Create the database"
-        body="Create a free project at supabase.com. Open the SQL Editor, start a new query, paste the entire file supabase/schema.sql, and run it. If that database already exists, run supabase/migrations/002_city_state_and_groups.sql instead so city, state, and groups are added without deleting rows. For a friend group that wants to sign in immediately, open Authentication, then Providers, then Email, and turn off Confirm email."
+        body="Create a free project at supabase.com. Open the SQL Editor, start a new query, paste the entire file supabase/schema.sql, and run it. If that database already exists, run supabase/migrations/002_city_state_and_groups.sql and then supabase/migrations/003_avatars_and_discover.sql so city, state, groups, profile photos, and restaurant coordinates are added without deleting rows. For a friend group that wants to sign in immediately, open Authentication, then Providers, then Email, and turn off Confirm email."
       />
       <Step
         n="3"
