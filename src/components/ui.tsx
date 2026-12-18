@@ -39,6 +39,13 @@ export function SectionHeading({ title, action }: { title: string; action?: Reac
   )
 }
 
+export function StatusBadge({ kind }: { kind: 'admin' | 'member' | 'pending' | 'declined' }) {
+  const label = kind === 'admin' ? 'Admin' : kind === 'member' ? 'Member' : kind === 'pending' ? 'Request pending' : 'Declined'
+  const tone =
+    kind === 'admin' ? 'bg-emberSoft text-ember' : kind === 'member' ? 'bg-sageSoft text-sage' : kind === 'pending' ? 'bg-goldSoft text-gold' : 'bg-line text-muted'
+  return <span className={cx('inline-flex rounded-full px-2.5 py-1 text-xs font-semibold', tone)}>{label}</span>
+}
+
 export function Chip({
   pressed,
   onClick,

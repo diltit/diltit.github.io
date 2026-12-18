@@ -10,10 +10,11 @@ import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
 import { messageFrom } from '../lib/errors'
+import { restaurantMeta } from '../lib/format'
 import { verdictRank } from '../lib/format'
 import { isOnWantList } from '../lib/search'
 import { usePageTitle } from '../lib/usePageTitle'
-import type { DishEntry, DishInput, PublicProfile, RecommendationInput, RestaurantInput } from '../types'
+import type { DishEntry, DishInput, GroupRecommendationInput, PublicProfile, RecommendationInput, RestaurantInput } from '../types'
 
 export function RestaurantPage() {
   const { restaurantId } = useParams()
@@ -72,6 +73,12 @@ export function RestaurantPage() {
     setRecommend(null)
   }
 
+  async function onSendGroup(input: GroupRecommendationInput) {
+    await data.sendGroupRecommendation({ ...input, restaurantId: restaurant?.id ?? input.restaurantId })
+    toast('Shared with the group')
+    setRecommend(null)
+  }
+
   return (
     <div className="space-y-6">
       <Link to="/restaurants" className="inline-flex items-center gap-1 text-sm font-semibold text-ember">
@@ -79,7 +86,7 @@ export function RestaurantPage() {
       </Link>
       <div>
         <h1>{restaurant.name}</h1>
-        <p className="mt-2 text-muted">{[restaurant.cuisine, restaurant.neighborhood].filter(Boolean).join(' · ') || 'No cuisine or neighborhood yet'}</p>
+        <p className="mt-2 text-muted">{restaurantMeta(restaurant) || 'No cuisine or city yet'}</p>
         {restaurant.notes ? <p className="mt-3 max-w-xl text-sm leading-relaxed">{restaurant.notes}</p> : null}
         {restaurant.creator ? (
           <p className="mt-3 flex items-center gap-2 text-sm text-muted">
@@ -147,13 +154,13 @@ export function RestaurantPage() {
 
       <section className="space-y-4">
         <div className="flex items-end justify-between gap-3">
-          <h2>Friends at this table</h2>
+          <h2>Friends and groups at this table</h2>
           <button type="button" className="text-sm font-semibold text-ember" onClick={() => setRecommend({ dishName: '', dishId: null })}>
             Recommend a dish
           </button>
         </div>
         {friendGroups.length === 0 ? (
-          <EmptyState title="No friend notes yet." body="When a friend logs something here, it shows up in this list." />
+          <EmptyState title="No notes from other people yet." body="When a friend or someone in a group with you logs something here, it shows up in this list." />
         ) : (
           friendGroups.map((group) => (
             <div key={group.profile.id} className="space-y-3">
@@ -210,12 +217,14 @@ export function RestaurantPage() {
           <RecommendForm
             key={`${recommend.dishId ?? 'custom'}-${recommend.dishName}`}
             friends={data.friends}
+            groups={data.myGroups}
             restaurantId={restaurant.id}
             restaurantName={restaurant.name}
             suggestions={suggestions}
             initialDishName={recommend.dishName}
             initialDishId={recommend.dishId}
             onSubmit={onSend}
+            onSubmitGroup={onSendGroup}
             onCancel={() => setRecommend(null)}
           />
         </Modal>

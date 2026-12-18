@@ -1,6 +1,8 @@
 export type Verdict = 'loved' | 'liked' | 'skip'
 export type Category = 'appetizer' | 'main' | 'side' | 'dessert' | 'drink'
 export type FriendshipStatus = 'pending' | 'accepted'
+export type GroupRole = 'admin' | 'member'
+export type GroupMemberStatus = 'pending' | 'approved' | 'declined'
 
 export interface PublicProfile {
   id: string
@@ -19,6 +21,8 @@ export interface Restaurant {
   createdBy: string | null
   name: string
   cuisine: string
+  city: string
+  state: string
   neighborhood: string
   notes: string
   createdAt: string
@@ -65,7 +69,7 @@ export interface Recommendation {
   createdAt: string
   fromUser?: PublicProfile
   toUser?: PublicProfile
-  restaurant?: Pick<Restaurant, 'id' | 'name' | 'cuisine' | 'neighborhood'>
+  restaurant?: Pick<Restaurant, 'id' | 'name' | 'cuisine' | 'city' | 'state' | 'neighborhood'>
 }
 
 export interface WantToTry {
@@ -76,7 +80,43 @@ export interface WantToTry {
   note: string
   recommendationId: string | null
   createdAt: string
-  restaurant?: Pick<Restaurant, 'id' | 'name' | 'cuisine' | 'neighborhood'>
+  restaurant?: Pick<Restaurant, 'id' | 'name' | 'cuisine' | 'city' | 'state' | 'neighborhood'>
+}
+
+export interface FoodGroup {
+  id: string
+  createdBy: string | null
+  name: string
+  description: string
+  city: string
+  state: string
+  createdAt: string
+  updatedAt: string
+  creator?: PublicProfile
+}
+
+export interface GroupMember {
+  id: string
+  groupId: string
+  userId: string
+  role: GroupRole
+  status: GroupMemberStatus
+  createdAt: string
+  updatedAt: string
+  profile?: PublicProfile
+}
+
+export interface GroupRecommendation {
+  id: string
+  groupId: string
+  fromUserId: string
+  restaurantId: string
+  dishName: string
+  note: string
+  dishEntryId: string | null
+  createdAt: string
+  fromUser?: PublicProfile
+  restaurant?: Pick<Restaurant, 'id' | 'name' | 'cuisine' | 'city' | 'state' | 'neighborhood'>
 }
 
 export interface Snapshot {
@@ -85,12 +125,16 @@ export interface Snapshot {
   friendships: Friendship[]
   recommendations: Recommendation[]
   wantToTry: WantToTry[]
+  groups: FoodGroup[]
+  groupMembers: GroupMember[]
+  groupRecommendations: GroupRecommendation[]
 }
 
 export interface RestaurantInput {
   name: string
   cuisine: string
-  neighborhood: string
+  city: string
+  state: string
   notes: string
 }
 
@@ -118,6 +162,21 @@ export interface WantToTryInput {
   dishName: string
   note: string
   recommendationId?: string | null
+}
+
+export interface GroupInput {
+  name: string
+  description: string
+  city: string
+  state: string
+}
+
+export interface GroupRecommendationInput {
+  groupId: string
+  restaurantId: string
+  dishName: string
+  note: string
+  dishEntryId?: string | null
 }
 
 export interface SignUpInput {
@@ -156,6 +215,13 @@ export interface AppApi {
   dismissRecommendation(id: string): Promise<void>
   saveWantToTry(input: WantToTryInput): Promise<void>
   removeWantToTry(id: string): Promise<void>
+  createGroup(input: GroupInput): Promise<FoodGroup>
+  requestToJoin(groupId: string): Promise<void>
+  reviewJoinRequest(memberId: string, decision: 'approved' | 'declined'): Promise<void>
+  removeGroupMember(memberId: string): Promise<void>
+  promoteGroupMember(memberId: string): Promise<void>
+  leaveGroup(groupId: string): Promise<void>
+  sendGroupRecommendation(input: GroupRecommendationInput): Promise<void>
   resetDemo?: () => Promise<void>
 }
 
@@ -165,4 +231,7 @@ export const emptySnapshot: Snapshot = {
   friendships: [],
   recommendations: [],
   wantToTry: [],
+  groups: [],
+  groupMembers: [],
+  groupRecommendations: [],
 }

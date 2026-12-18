@@ -1,14 +1,17 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
-import { ConfirmModal } from '../components/Modal'
-import { EmptyState, Field, FormError } from '../components/ui'
+import { ConfirmModal, Modal } from '../components/Modal'
+import { EmptyState, Field, FormError, StatusBadge } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
+import { US_STATES } from '../lib/constants'
 import { demoMode } from '../lib/config'
 import { messageFrom } from '../lib/errors'
-import { normalizeHandle } from '../lib/format'
+import { formatCityState, normalizeHandle } from '../lib/format'
 import { usePageTitle } from '../lib/usePageTitle'
+import type { GroupInput } from '../types'
 
 export function FriendsPage() {
   const { user } = useAuth()
@@ -18,7 +21,9 @@ export function FriendsPage() {
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [confirm, setConfirm] = useState<{ title: string; body: string; confirmLabel: string; run: () => Promise<void> } | null>(null)
-  usePageTitle('Friends')
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'groups' ? 'groups' : 'friends'
+  usePageTitle(tab === 'groups' ? 'Groups' : 'Friends')
 
   if (!user) return null
   if (!data.loaded) return <p className="text-muted">Loading your notebook…</p>
@@ -27,8 +32,39 @@ export function FriendsPage() {
     <div className="space-y-8">
       <div>
         <h1>Friends</h1>
-        <p className="mt-1 text-sm text-muted">Connect by @handle. Once they accept, you can see each other’s dishes.</p>
+        <p className="mt-1 text-sm text-muted">
+          {tab === 'groups'
+            ? 'Join a group of people who eat the way you do, then see what they love in the city you’re visiting.'
+            : 'Connect by @handle. Once they accept, you can see each other’s dishes.'}
+        </p>
       </div>
+
+      <div className="grid grid-cols-2 rounded-full bg-white p-1" role="tablist" aria-label="Friends sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'friends'}
+          className={cxTab(tab === 'friends')}
+          onClick={() => setParams({})}
+        >
+          Friends
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-testid="groups-tab"
+          aria-selected={tab === 'groups'}
+          className={cxTab(tab === 'groups')}
+          onClick={() => setParams({ tab: 'groups' })}
+        >
+          Groups
+          {data.adminJoinRequests.length > 0 ? ` (${data.adminJoinRequests.length})` : ''}
+        </button>
+      </div>
+
+      {tab === 'groups' ? <GroupsPanel /> : null}
+      {tab === 'friends' ? (
+        <>
 
       <form
         className="card space-y-3 p-4"
@@ -180,6 +216,8 @@ export function FriendsPage() {
           ))
         )}
       </section>
+        </>
+      ) : null}
 
       {confirm ? (
         <ConfirmModal
@@ -192,4 +230,133 @@ export function FriendsPage() {
       ) : null}
     </div>
   )
+}
+
+function cxTab(active: boolean): string {
+  return active ? 'min-h-11 rounded-full bg-ember text-sm font-semibold text-white' : 'min-h-11 rounded-full text-sm font-semibold'
+}
+
+function GroupsPanel() {
+  const { user } = useAuth()
+  const data = useData()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const [query, setQuery] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [city, setCity] = useState('')
+  const [stateCode, setStateCode] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const needle = query.trim().toLowerCase()
+  const groups = data.groups.filter((group) => {
+    if (!needle) return true
+    return `${group.name} ${group.description} ${formatCityState(group.city, group.state)} ${group.city} ${group.state}`
+      .toLowerCase()
+      .includes(needle)
+  })
+
+  async function onCreate(event: FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setError(null)
+    const input: GroupInput = { name, description, city, state: stateCode }
+    try {
+      const saved = await data.createGroup(input)
+      toast('Group created')
+      setCreating(false)
+      navigate(`/friends/groups/${saved.id}`)
+    } catch (caught) {
+      setError(messageFrom(caught))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <label className="sr-only" htmlFor="group-search">
+          Search groups
+        </label>
+        <input
+          id="group-search"
+          className="field"
+          value={query}
+          placeholder="Search groups, cities, states…"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <button type="button" className="btn-primary shrink-0" onClick={() => setCreating(true)}>
+          Create a group
+        </button>
+      </div>
+      {groups.length === 0 ? (
+        <EmptyState title="No groups match." body="Create one, or search for a city your friends already gather around." />
+      ) : (
+        groups.map((group) => {
+          const membership = data.groupMembers.find((member) => member.groupId === group.id && member.userId === user?.id)
+          const count = data.groupMembers.filter((member) => member.groupId === group.id && member.status === 'approved').length
+          return (
+            <Link key={group.id} to={`/friends/groups/${group.id}`} className="card block px-4 py-4" data-testid="group-card">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h2 className="text-xl">{group.name}</h2>
+                {membership ? <StatusBadge kind={badgeKind(membership)} /> : null}
+              </div>
+              {group.description ? <p className="mt-2 text-sm leading-relaxed text-muted">{group.description}</p> : null}
+              <p className="mt-2 text-sm text-muted">
+                {[formatCityState(group.city, group.state), `${count} ${count === 1 ? 'member' : 'members'}`].filter(Boolean).join(' · ') ||
+                  `${count} ${count === 1 ? 'member' : 'members'}`}
+              </p>
+            </Link>
+          )
+        })
+      )}
+      {creating ? (
+        <Modal title="Create a group" onClose={() => setCreating(false)}>
+          <form className="sheet-form" noValidate onSubmit={(event) => void onCreate(event)}>
+            <div className="sheet-body">
+              <Field label="Name">
+                <input className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required autoFocus placeholder="Sunday Supper Club" />
+              </Field>
+              <Field label="Description">
+                <textarea className="field min-h-24 resize-y" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={280} placeholder="Who it’s for, and what you argue about." />
+              </Field>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_7.5rem]">
+                <Field label="Home city" hint="Optional. Helps people find a group for a trip.">
+                  <input className="field" value={city} onChange={(event) => setCity(event.target.value)} maxLength={80} placeholder="Austin" />
+                </Field>
+                <Field label="State">
+                  <select className="field" value={stateCode} onChange={(event) => setStateCode(event.target.value)}>
+                    <option value="">—</option>
+                    {US_STATES.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {item.code}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <FormError message={error} />
+            </div>
+            <div className="sheet-actions">
+              <button type="button" className="btn-secondary" onClick={() => setCreating(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn-primary" disabled={saving}>
+                {saving ? 'Creating…' : 'Create group'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+    </div>
+  )
+}
+
+function badgeKind(member: { role: string; status: string }): 'admin' | 'member' | 'pending' | 'declined' {
+  if (member.status === 'pending') return 'pending'
+  if (member.status === 'declined') return 'declined'
+  return member.role === 'admin' ? 'admin' : 'member'
 }

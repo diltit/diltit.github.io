@@ -1,6 +1,6 @@
 import { AppError } from './errors'
 import { normalizeHandle, todayISODate } from './format'
-import type { Category, DishInput, ProfileInput, RecommendationInput, RestaurantInput, SignUpInput, Verdict, WantToTryInput } from '../types'
+import type { Category, DishInput, GroupInput, GroupRecommendationInput, ProfileInput, RecommendationInput, RestaurantInput, SignUpInput, Verdict, WantToTryInput } from '../types'
 
 const categories = new Set<Category>(['appetizer', 'main', 'side', 'dessert', 'drink'])
 const verdicts = new Set<Verdict>(['loved', 'liked', 'skip'])
@@ -18,12 +18,43 @@ function optionalText(value: string, label: string, max: number): string {
   return trimmed
 }
 
+function cleanState(value: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length > 40) throw new AppError('Keep the state under 40 characters.')
+  if (/^[A-Za-z]{2}$/.test(trimmed)) return trimmed.toUpperCase()
+  return trimmed
+}
+
 export function validateRestaurant(input: RestaurantInput): RestaurantInput {
   return {
     name: requireText(input.name, 'restaurant name', 80),
     cuisine: optionalText(input.cuisine, 'cuisine', 40),
-    neighborhood: optionalText(input.neighborhood, 'neighborhood', 80),
+    city: optionalText(input.city, 'city', 80),
+    state: cleanState(input.state),
     notes: optionalText(input.notes, 'notes', 500),
+  }
+}
+
+export function validateGroup(input: GroupInput): GroupInput {
+  return {
+    name: requireText(input.name, 'group name', 60),
+    description: optionalText(input.description, 'description', 280),
+    city: optionalText(input.city, 'city', 80),
+    state: cleanState(input.state),
+  }
+}
+
+export function validateGroupRecommendation(
+  input: GroupRecommendationInput,
+): Required<Pick<GroupRecommendationInput, 'dishEntryId'>> & Omit<GroupRecommendationInput, 'dishEntryId'> {
+  if (!input.groupId) throw new AppError('Pick a group first.')
+  if (!input.restaurantId) throw new AppError('Pick a restaurant first.')
+  return {
+    groupId: input.groupId,
+    restaurantId: input.restaurantId,
+    dishName: requireText(input.dishName, 'dish name', 80),
+    note: optionalText(input.note, 'note', 280),
+    dishEntryId: input.dishEntryId ?? null,
   }
 }
 

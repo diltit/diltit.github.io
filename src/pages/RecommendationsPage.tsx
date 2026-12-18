@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
 import { messageFrom } from '../lib/errors'
-import { cx, formatDate } from '../lib/format'
+import { cx, formatDate, restaurantWhere } from '../lib/format'
 import { isOnWantList } from '../lib/search'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { Recommendation } from '../types'
@@ -125,7 +125,7 @@ export function RecommendationsPage() {
                   ) : (
                     'Place removed'
                   )}
-                  {item.restaurant?.neighborhood ? ` · ${item.restaurant.neighborhood}` : ''}
+                  {item.restaurant && restaurantWhere(item.restaurant) ? ` · ${restaurantWhere(item.restaurant)}` : ''}
                 </p>
                 {item.note ? <p className="mt-3 text-sm leading-relaxed">{item.note}</p> : null}
                 <button
@@ -210,7 +210,7 @@ function RecommendationCard({
           'Place removed'
         )}
         {item.restaurant?.cuisine ? ` · ${item.restaurant.cuisine}` : ''}
-        {item.restaurant?.neighborhood ? ` · ${item.restaurant.neighborhood}` : ''}
+        {item.restaurant && restaurantWhere(item.restaurant) ? ` · ${restaurantWhere(item.restaurant)}` : ''}
       </p>
       {item.note ? <p className="mt-3 text-sm leading-relaxed">“{item.note}”</p> : null}
       <div className="mt-4 flex flex-wrap gap-2">

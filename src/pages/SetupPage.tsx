@@ -21,7 +21,7 @@ export function SetupPage() {
       <Step
         n="2"
         title="Create the database"
-        body="Create a free project at supabase.com. Open the SQL Editor, start a new query, paste the entire file supabase/schema.sql, and run it. For a friend group that wants to sign in immediately, open Authentication, then Providers, then Email, and turn off Confirm email."
+        body="Create a free project at supabase.com. Open the SQL Editor, start a new query, paste the entire file supabase/schema.sql, and run it. If that database already exists, run supabase/migrations/002_city_state_and_groups.sql instead so city, state, and groups are added without deleting rows. For a friend group that wants to sign in immediately, open Authentication, then Providers, then Email, and turn off Confirm email."
       />
       <Step
         n="3"
@@ -29,7 +29,7 @@ export function SetupPage() {
         body="In Supabase, open Project Settings, then API. Copy the Project URL and the anon public key — not the service_role key. In the GitHub repository, open Settings, then Secrets and variables, then Actions. Add a variable named VITE_SUPABASE_URL with the Project URL, and a secret named VITE_SUPABASE_ANON_KEY with the anon key. Then open the Actions tab and re-run Deploy to GitHub Pages. The site is built once per run, so the keys are only picked up when that workflow runs again."
       />
       <p className="text-sm leading-relaxed text-muted">
-        The anon key is meant to live in the browser. What protects the data is the row rules in supabase/schema.sql: you can edit your own dishes, and friends can read them only after a request is accepted.
+        The anon key is meant to live in the browser. What protects the data is the row rules in supabase/schema.sql: you can edit your own dishes, friends can read them after a request is accepted, and people in a group you belong to can read one another’s dishes.
       </p>
     </article>
   )

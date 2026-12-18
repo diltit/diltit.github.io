@@ -21,7 +21,7 @@ export function AppShell({ showNav, children }: { showNav: boolean; children: Re
   const { user } = useAuth()
   const data = useData()
   const incomingRecs = user ? data.recommendations.filter((item) => item.toUserId === user.id).length : 0
-  const incomingFriends = data.incomingRequests.length
+  const incomingFriends = data.incomingRequests.length + data.adminJoinRequests.length
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]" data-testid="app-shell">

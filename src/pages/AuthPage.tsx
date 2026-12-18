@@ -16,9 +16,9 @@ export function AuthPage() {
   const [displayName, setDisplayName] = useState('')
   const [handle, setHandle] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  usePageTitle(mode === 'in' ? 'Sign in' : 'Create account')
+  usePageTitle(pendingEmail ? 'Check your email' : mode === 'in' ? 'Sign in' : 'Create account')
 
   return (
     <div className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-5 py-10">
@@ -51,6 +51,49 @@ export function AuthPage() {
         </div>
       ) : null}
 
+      {pendingEmail ? (
+        <section className="card mt-6 space-y-4 p-5" data-testid="confirm-email-screen">
+          <h2 className="text-3xl">Check your email</h2>
+          <p className="text-sm leading-relaxed text-muted">
+            Confirm your account from the link we sent to <span className="font-semibold text-ink">{pendingEmail}</span>. Then come back
+            here and sign in.
+          </p>
+          {demoMode ? (
+            <p className="text-sm leading-relaxed text-muted">
+              Demo Mode doesn’t send a real email. Use Back to Sign In with the password you just chose.
+            </p>
+          ) : null}
+          <button
+            type="button"
+            className="btn-primary w-full"
+            data-testid="back-to-sign-in"
+            onClick={() => {
+              setEmail(pendingEmail)
+              setPassword('')
+              setMode('in')
+              setError(null)
+              setPendingEmail(null)
+            }}
+          >
+            Back to Sign In
+          </button>
+          <button
+            type="button"
+            className="btn-secondary w-full"
+            data-testid="use-different-email"
+            onClick={() => {
+              setEmail('')
+              setPassword('')
+              setMode('up')
+              setError(null)
+              setPendingEmail(null)
+            }}
+          >
+            Use a different email
+          </button>
+        </section>
+      ) : (
+        <>
       <div className="mt-6 grid grid-cols-2 rounded-full bg-white p-1">
         <button type="button" className={cx('min-h-11 rounded-full text-sm font-semibold', mode === 'in' && 'bg-ember text-white')} aria-pressed={mode === 'in'} onClick={() => setMode('in')}>
           Sign in
@@ -67,14 +110,11 @@ export function AuthPage() {
           event.preventDefault()
           setSaving(true)
           setError(null)
-          setNotice(null)
           const action =
             mode === 'in'
               ? signIn(email, password)
               : signUp({ email, password, displayName, handle }).then((result) => {
-                  if (result.needsConfirmation) {
-                    setNotice('Check your email and confirm the account, then come back and sign in.')
-                  }
+                  if (result.needsConfirmation) setPendingEmail(email.trim().toLowerCase())
                 })
           void action.catch((caught: unknown) => setError(messageFrom(caught))).finally(() => setSaving(false))
         }}
@@ -110,12 +150,13 @@ export function AuthPage() {
             minLength={6}
           />
         </Field>
-        {notice ? <p className="rounded-2xl bg-sageSoft px-3 py-2 text-sm text-sage">{notice}</p> : null}
         <FormError message={error} />
         <button type="submit" className="btn-primary w-full" disabled={saving}>
           {saving ? 'Working…' : mode === 'in' ? 'Sign in' : 'Create account'}
         </button>
       </form>
+        </>
+      )}
       <p className="mt-6 text-sm text-muted">
         <Link to="/setup" className="font-semibold text-ember">
           How Demo Mode and Supabase work

@@ -47,7 +47,7 @@ export function HomePage() {
             className="field"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Try clam pie, Thai, North Beach…"
+            placeholder="Try clam pie, Thai, Austin…"
           />
           <button type="submit" className="btn-primary shrink-0">
             Search
