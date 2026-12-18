@@ -16,8 +16,10 @@ export function friendlyError(error: { message?: string; code?: string }): strin
     if (/handle/i.test(message)) return 'That @handle is already taken.'
     if (/want_to_try/i.test(message)) return 'That dish is already on your Want to Try list.'
     if (/friendship/i.test(message)) return 'There’s already a friend request between you.'
+    if (/group_members/i.test(message)) return 'You’re already connected to that group.'
     return 'That’s already saved.'
   }
+  if (/at least one admin/i.test(message)) return 'A group needs at least one admin. Promote someone else first.'
   if (/invalid login/i.test(message)) return 'That email and password didn’t match.'
   if (/email not confirmed/i.test(message)) return 'Confirm your email first, then sign in. The link is in your inbox.'
   if (/already registered/i.test(message)) return 'An account with that email already exists. Try signing in.'

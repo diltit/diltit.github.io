@@ -1,9 +1,22 @@
-import type { AppApi, DishEntry, Friendship, Profile, PublicProfile, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
+import type {
+  AppApi,
+  DishEntry,
+  FoodGroup,
+  Friendship,
+  GroupMember,
+  GroupRecommendation,
+  Profile,
+  PublicProfile,
+  Recommendation,
+  Restaurant,
+  Snapshot,
+  WantToTry,
+} from '../types'
 import { colorFromHandle } from './constants'
 import { AppError, friendlyError } from './errors'
 import { normalizeHandle } from './format'
 import { requireClient } from './supabaseClient'
-import { validateDish, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
+import { validateDish, validateGroup, validateGroupRecommendation, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
 
 interface ProfileRow {
   id: string
@@ -18,6 +31,8 @@ interface RestaurantRow {
   created_by: string | null
   name: string
   cuisine: string
+  city: string
+  state: string
   neighborhood: string
   notes: string
   created_at: string
@@ -64,7 +79,7 @@ interface RecommendationRow {
   created_at: string
   from_user?: ProfileRow | ProfileRow[] | null
   to_user?: ProfileRow | ProfileRow[] | null
-  restaurant?: Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'> | Array<Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'>> | null
+  restaurant?: BriefRestaurantRow | BriefRestaurantRow[] | null
 }
 
 interface WantRow {
@@ -75,11 +90,50 @@ interface WantRow {
   note: string
   recommendation_id: string | null
   created_at: string
-  restaurant?: Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'> | Array<Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'>> | null
+  restaurant?: BriefRestaurantRow | BriefRestaurantRow[] | null
 }
 
+interface GroupRow {
+  id: string
+  created_by: string | null
+  name: string
+  description: string
+  city: string
+  state: string
+  created_at: string
+  updated_at: string
+  creator?: ProfileRow | ProfileRow[] | null
+}
+
+interface GroupMemberRow {
+  id: string
+  group_id: string
+  user_id: string
+  role: GroupMember['role']
+  status: GroupMember['status']
+  created_at: string
+  updated_at: string
+  profile?: ProfileRow | ProfileRow[] | null
+}
+
+interface GroupRecommendationRow {
+  id: string
+  group_id: string
+  from_user_id: string
+  restaurant_id: string
+  dish_name: string
+  note: string
+  dish_entry_id: string | null
+  created_at: string
+  from_user?: ProfileRow | ProfileRow[] | null
+  restaurant?: BriefRestaurantRow | BriefRestaurantRow[] | null
+}
+
+type BriefRestaurantRow = Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'city' | 'state' | 'neighborhood'>
+
 const profileEmbed = 'id, display_name, handle, avatar_color'
-const restaurantColumns = 'id, created_by, name, cuisine, neighborhood, notes, created_at, updated_at'
+const restaurantColumns = 'id, created_by, name, cuisine, city, state, neighborhood, notes, created_at, updated_at'
+const briefRestaurantColumns = 'id, name, cuisine, city, state, neighborhood'
 
 function one<T>(value: T | T[] | null | undefined): T | null {
   if (Array.isArray(value)) return value[0] ?? null
@@ -113,7 +167,9 @@ function mapRestaurant(row: RestaurantRow): Restaurant {
     createdBy: row.created_by,
     name: row.name,
     cuisine: row.cuisine,
-    neighborhood: row.neighborhood,
+    city: row.city ?? '',
+    state: row.state ?? '',
+    neighborhood: row.neighborhood ?? '',
     notes: row.notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -121,9 +177,58 @@ function mapRestaurant(row: RestaurantRow): Restaurant {
   }
 }
 
-function briefRestaurant(row: Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'neighborhood'> | null): Recommendation['restaurant'] {
+function briefRestaurant(row: BriefRestaurantRow | null): Recommendation['restaurant'] {
   if (!row) return undefined
-  return { id: row.id, name: row.name, cuisine: row.cuisine, neighborhood: row.neighborhood }
+  return {
+    id: row.id,
+    name: row.name,
+    cuisine: row.cuisine,
+    city: row.city ?? '',
+    state: row.state ?? '',
+    neighborhood: row.neighborhood ?? '',
+  }
+}
+
+function mapGroup(row: GroupRow): FoodGroup {
+  return {
+    id: row.id,
+    createdBy: row.created_by,
+    name: row.name,
+    description: row.description ?? '',
+    city: row.city ?? '',
+    state: row.state ?? '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    creator: mapPublic(one(row.creator)),
+  }
+}
+
+function mapGroupMember(row: GroupMemberRow): GroupMember {
+  return {
+    id: row.id,
+    groupId: row.group_id,
+    userId: row.user_id,
+    role: row.role,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    profile: mapPublic(one(row.profile)),
+  }
+}
+
+function mapGroupRecommendation(row: GroupRecommendationRow): GroupRecommendation {
+  return {
+    id: row.id,
+    groupId: row.group_id,
+    fromUserId: row.from_user_id,
+    restaurantId: row.restaurant_id,
+    dishName: row.dish_name,
+    note: row.note ?? '',
+    dishEntryId: row.dish_entry_id,
+    createdAt: row.created_at,
+    fromUser: mapPublic(one(row.from_user)),
+    restaurant: briefRestaurant(one(row.restaurant)),
+  }
 }
 
 function mapDish(row: DishRow): DishEntry {
@@ -289,7 +394,7 @@ export const supabaseApi = {
   async loadSnapshot() {
     const client = requireClient()
     await currentUser()
-    const [restaurantsRes, dishesRes, friendsRes, recsRes, wantRes] = await Promise.all([
+    const [restaurantsRes, dishesRes, friendsRes, recsRes, wantRes, groupsRes, membersRes, groupRecsRes] = await Promise.all([
       client
         .from('restaurants')
         .select(`${restaurantColumns}, creator:profiles!restaurants_created_by_fkey (${profileEmbed})`)
@@ -316,14 +421,29 @@ export const supabaseApi = {
           id, from_user_id, to_user_id, restaurant_id, dish_name, note, dish_entry_id, created_at,
           from_user:profiles!recommendations_from_user_id_fkey (${profileEmbed}),
           to_user:profiles!recommendations_to_user_id_fkey (${profileEmbed}),
-          restaurant:restaurants!recommendations_restaurant_id_fkey (id, name, cuisine, neighborhood)
+          restaurant:restaurants!recommendations_restaurant_id_fkey (${briefRestaurantColumns})
         `)
         .order('created_at', { ascending: false }),
       client
         .from('want_to_try')
         .select(`
           id, user_id, restaurant_id, dish_name, note, recommendation_id, created_at,
-          restaurant:restaurants!want_to_try_restaurant_id_fkey (id, name, cuisine, neighborhood)
+          restaurant:restaurants!want_to_try_restaurant_id_fkey (${briefRestaurantColumns})
+        `)
+        .order('created_at', { ascending: false }),
+      client
+        .from('groups')
+        .select(`id, created_by, name, description, city, state, created_at, updated_at, creator:profiles!groups_created_by_fkey (${profileEmbed})`)
+        .order('name', { ascending: true }),
+      client
+        .from('group_members')
+        .select(`id, group_id, user_id, role, status, created_at, updated_at, profile:profiles!group_members_user_id_fkey (${profileEmbed})`),
+      client
+        .from('group_recommendations')
+        .select(`
+          id, group_id, from_user_id, restaurant_id, dish_name, note, dish_entry_id, created_at,
+          from_user:profiles!group_recommendations_from_user_id_fkey (${profileEmbed}),
+          restaurant:restaurants!group_recommendations_restaurant_id_fkey (${briefRestaurantColumns})
         `)
         .order('created_at', { ascending: false }),
     ])
@@ -332,12 +452,18 @@ export const supabaseApi = {
     raise(friendsRes.error)
     raise(recsRes.error)
     raise(wantRes.error)
+    raise(groupsRes.error)
+    raise(membersRes.error)
+    raise(groupRecsRes.error)
     const snapshot: Snapshot = {
       restaurants: ((restaurantsRes.data ?? []) as RestaurantRow[]).map(mapRestaurant),
       dishes: ((dishesRes.data ?? []) as DishRow[]).map(mapDish),
       friendships: ((friendsRes.data ?? []) as FriendshipRow[]).map(mapFriendship),
       recommendations: ((recsRes.data ?? []) as RecommendationRow[]).map(mapRecommendation),
       wantToTry: ((wantRes.data ?? []) as WantRow[]).map(mapWant),
+      groups: ((groupsRes.data ?? []) as GroupRow[]).map(mapGroup),
+      groupMembers: ((membersRes.data ?? []) as GroupMemberRow[]).map(mapGroupMember),
+      groupRecommendations: ((groupRecsRes.data ?? []) as GroupRecommendationRow[]).map(mapGroupRecommendation),
     }
     return snapshot
   },
@@ -517,13 +643,117 @@ export const supabaseApi = {
     if (error) throw new AppError(friendlyError(error))
     if (!data || data.length === 0) throw new AppError('That item is not on your list.')
   },
+
+  async createGroup(input) {
+    const clean = validateGroup(input)
+    const client = requireClient()
+    const me = await currentUser()
+    const { data, error } = await client
+      .from('groups')
+      .insert({
+        created_by: me.id,
+        name: clean.name,
+        description: clean.description,
+        city: clean.city,
+        state: clean.state,
+      })
+      .select('id, created_by, name, description, city, state, created_at, updated_at')
+      .single()
+    if (error) throw new AppError(friendlyError(error))
+    return mapGroup(data as GroupRow)
+  },
+
+  async requestToJoin(groupId) {
+    const client = requireClient()
+    const me = await currentUser()
+    const existing = await client.from('group_members').select('id, status').eq('group_id', groupId).eq('user_id', me.id).maybeSingle()
+    if (existing.error) throw new AppError(friendlyError(existing.error))
+    if (existing.data?.status === 'approved') throw new AppError('You’re already in this group.')
+    if (existing.data?.status === 'pending') throw new AppError('You already asked to join.')
+    if (existing.data?.status === 'declined') {
+      const { data, error } = await client
+        .from('group_members')
+        .update({ status: 'pending', role: 'member' })
+        .eq('id', existing.data.id)
+        .select('id')
+      if (error) throw new AppError(friendlyError(error))
+      if (!data || data.length === 0) throw new AppError('That request could not be sent.')
+      return
+    }
+    const { error } = await client.from('group_members').insert({
+      group_id: groupId,
+      user_id: me.id,
+      role: 'member',
+      status: 'pending',
+    })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async reviewJoinRequest(memberId, decision) {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client
+      .from('group_members')
+      .update({ status: decision, role: 'member' })
+      .eq('id', memberId)
+      .eq('status', 'pending')
+      .select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('That request isn’t waiting on you.')
+  },
+
+  async removeGroupMember(memberId) {
+    const client = requireClient()
+    const me = await currentUser()
+    const { data, error } = await client.from('group_members').delete().eq('id', memberId).neq('user_id', me.id).select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('You can only remove a member of a group you admin.')
+  },
+
+  async promoteGroupMember(memberId) {
+    const client = requireClient()
+    const me = await currentUser()
+    const { data, error } = await client
+      .from('group_members')
+      .update({ role: 'admin' })
+      .eq('id', memberId)
+      .eq('status', 'approved')
+      .neq('user_id', me.id)
+      .select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('Promote someone who has already joined.')
+  },
+
+  async leaveGroup(groupId) {
+    const client = requireClient()
+    const me = await currentUser()
+    const { data, error } = await client.from('group_members').delete().eq('group_id', groupId).eq('user_id', me.id).select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('You are not in that group.')
+  },
+
+  async sendGroupRecommendation(input) {
+    const clean = validateGroupRecommendation(input)
+    const client = requireClient()
+    const me = await currentUser()
+    const { error } = await client.from('group_recommendations').insert({
+      group_id: clean.groupId,
+      from_user_id: me.id,
+      restaurant_id: clean.restaurantId,
+      dish_name: clean.dishName,
+      note: clean.note,
+      dish_entry_id: clean.dishEntryId,
+    })
+    if (error) throw new AppError(friendlyError(error))
+  },
 } satisfies AppApi
 
-function cleanColumns(input: { name: string; cuisine: string; neighborhood: string; notes: string }) {
+function cleanColumns(input: { name: string; cuisine: string; city: string; state: string; notes: string }) {
   return {
     name: input.name,
     cuisine: input.cuisine,
-    neighborhood: input.neighborhood,
+    city: input.city,
+    state: input.state,
     notes: input.notes,
   }
 }

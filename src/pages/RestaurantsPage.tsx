@@ -8,7 +8,8 @@ import { Chip, EmptyState } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
-import { CATEGORIES, VERDICTS } from '../lib/constants'
+import { CATEGORIES, US_STATES, VERDICTS } from '../lib/constants'
+import { restaurantMeta } from '../lib/format'
 import { cuisineOptions, isDirectoryMode, restaurantBlurb, searchFood, searchStateFromParams, type SearchState } from '../lib/search'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { PublicProfile, RestaurantInput } from '../types'
@@ -64,8 +65,38 @@ export function RestaurantsPage() {
         className="field"
         value={filters.query}
         onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
-        placeholder="Search dishes, places, cuisines…"
+        placeholder="Search dishes, places, cities…"
       />
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <label className="block">
+          <span className="sr-only">Filter by city</span>
+          <input
+            className="field"
+            value={filters.city}
+            data-testid="city-filter"
+            placeholder="City"
+            onChange={(event) => setFilters((current) => ({ ...current, city: event.target.value }))}
+          />
+        </label>
+        <label className="block">
+          <span className="sr-only">Filter by state</span>
+          <select
+            className="field"
+            value={filters.state}
+            data-testid="state-filter"
+            aria-label="Filter by state"
+            onChange={(event) => setFilters((current) => ({ ...current, state: event.target.value }))}
+          >
+            <option value="">All states</option>
+            {US_STATES.map((item) => (
+              <option key={item.code} value={item.code}>
+                {item.code} — {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
       <div className="flex gap-2 overflow-x-auto pb-1">
         <Chip pressed={filters.verdict === 'all'} onClick={() => setFilters((current) => ({ ...current, verdict: 'all' }))}>
@@ -121,7 +152,7 @@ export function RestaurantsPage() {
         <button
           type="button"
           className="text-sm font-semibold text-ember"
-          onClick={() => setFilters({ query: '', verdict: 'all', cuisine: 'all', category: 'all' })}
+          onClick={() => setFilters({ query: '', verdict: 'all', cuisine: 'all', category: 'all', city: '', state: '' })}
         >
           Clear filters
         </button>
@@ -130,7 +161,7 @@ export function RestaurantsPage() {
       {results.directory && results.restaurants.length === 0 ? (
         <EmptyState
           title="No places yet."
-          body="Add the first spot you want to remember. A name is enough — cuisine and neighborhood can wait."
+          body="Add the first spot you want to remember. A name is enough — cuisine and city can wait."
           action={
             <button type="button" className="btn-primary" onClick={() => setAdding(true)}>
               Add restaurant
@@ -140,7 +171,7 @@ export function RestaurantsPage() {
       ) : null}
 
       {!results.directory && results.dishes.length === 0 && results.restaurants.length === 0 ? (
-        <EmptyState title="Nothing matches." body="Try a dish name, a neighborhood, or clear a filter." />
+        <EmptyState title="Nothing matches." body="Try a dish name, a city, or clear a filter." />
       ) : null}
 
       {!results.directory && results.dishes.length > 0 ? (
@@ -162,7 +193,7 @@ export function RestaurantsPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h3 className="text-xl">{restaurant.name}</h3>
-                    <p className="mt-1 text-sm text-muted">{[restaurant.cuisine, restaurant.neighborhood].filter(Boolean).join(' · ')}</p>
+                    <p className="mt-1 text-sm text-muted">{restaurantMeta(restaurant)}</p>
                     <p className="mt-2 text-sm">{restaurantBlurb(restaurant.id, data.dishes, user.id)}</p>
                   </div>
                   {people.length > 0 ? (

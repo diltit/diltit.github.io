@@ -1,10 +1,10 @@
 import { Star } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CATEGORIES, VERDICTS } from '../lib/constants'
+import { CATEGORIES, US_STATES, VERDICTS } from '../lib/constants'
 import { messageFrom } from '../lib/errors'
 import { cx, todayISODate } from '../lib/format'
-import type { DishEntry, DishInput, PublicProfile, RecommendationInput, Restaurant, RestaurantInput } from '../types'
+import type { DishEntry, DishInput, GroupRecommendationInput, PublicProfile, RecommendationInput, Restaurant, RestaurantInput } from '../types'
 import { Field, FormError } from './ui'
 
 export function RestaurantForm({
@@ -20,7 +20,8 @@ export function RestaurantForm({
 }) {
   const [name, setName] = useState(initial?.name ?? '')
   const [cuisine, setCuisine] = useState(initial?.cuisine ?? '')
-  const [neighborhood, setNeighborhood] = useState(initial?.neighborhood ?? '')
+  const [city, setCity] = useState(initial?.city ?? '')
+  const [stateCode, setStateCode] = useState(initial?.state ?? '')
   const [notes, setNotes] = useState(initial?.notes ?? '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -38,7 +39,7 @@ export function RestaurantForm({
         if (exact) return
         setSaving(true)
         setError(null)
-        void onSubmit({ name, cuisine, neighborhood, notes })
+        void onSubmit({ name, cuisine, city, state: stateCode, notes })
           .catch((caught: unknown) => setError(messageFrom(caught)))
           .finally(() => setSaving(false))
       }}
@@ -58,9 +59,25 @@ export function RestaurantForm({
       <Field label="Cuisine">
         <input className="field" value={cuisine} onChange={(event) => setCuisine(event.target.value)} maxLength={40} placeholder="Thai, pizza, seafood…" />
       </Field>
-      <Field label="Neighborhood">
-        <input className="field" value={neighborhood} onChange={(event) => setNeighborhood(event.target.value)} maxLength={80} placeholder="Mission, North Beach, the block by work" />
-      </Field>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_7.5rem]">
+        <Field label="City" hint="Shown with the state, like Austin, TX.">
+          <input className="field" value={city} onChange={(event) => setCity(event.target.value)} maxLength={80} placeholder="Austin" data-testid="restaurant-city" />
+        </Field>
+        <Field label="State">
+          <select className="field" value={stateCode} onChange={(event) => setStateCode(event.target.value)} data-testid="restaurant-state">
+            <option value="">—</option>
+            {stateCode && !US_STATES.some((item) => item.code === stateCode) ? <option value={stateCode}>{stateCode}</option> : null}
+            {US_STATES.map((item) => (
+              <option key={item.code} value={item.code}>
+                {item.code}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {initial?.neighborhood && !initial.city && !initial.state ? (
+        <p className="text-sm text-muted">Older neighborhood note: {initial.neighborhood}. Add a city and state when you know them.</p>
+      ) : null}
       <Field label="Shared note" hint="Everyone can read this. Keep personal opinions on the dish.">
         <textarea className="field min-h-24 resize-y" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} placeholder="Cash only, ask for the patio…" />
       </Field>
@@ -247,30 +264,38 @@ function verdictClass(verdict: DishInput['verdict']): string {
 
 export function RecommendForm({
   friends,
+  groups = [],
   restaurantId,
   restaurantName,
   suggestions,
   initialDishName = '',
   initialDishId = null,
   onSubmit,
+  onSubmitGroup,
   onCancel,
 }: {
   friends: PublicProfile[]
+  groups?: { id: string; name: string }[]
   restaurantId: string
   restaurantName: string
   suggestions: string[]
   initialDishName?: string
   initialDishId?: string | null
   onSubmit: (input: RecommendationInput) => Promise<void>
+  onSubmitGroup?: (input: GroupRecommendationInput) => Promise<void>
   onCancel: () => void
 }) {
-  const [toUserId, setToUserId] = useState(friends[0]?.id ?? '')
+  const destinations = [
+    ...friends.map((friend) => ({ value: `friend:${friend.id}`, label: `${friend.displayName} (@${friend.handle})` })),
+    ...groups.map((group) => ({ value: `group:${group.id}`, label: `${group.name} (group)` })),
+  ]
+  const [destination, setDestination] = useState(destinations[0]?.value ?? '')
   const [dishName, setDishName] = useState(initialDishName)
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  if (friends.length === 0) {
+  if (destinations.length === 0) {
     return (
       <>
         <div className="sheet-body">
@@ -296,29 +321,50 @@ export function RecommendForm({
         event.preventDefault()
         setSaving(true)
         setError(null)
-        void onSubmit({
-          toUserId,
-          restaurantId,
-          dishName,
-          note,
-          dishEntryId:
-            initialDishId && dishName.trim().toLowerCase() === initialDishName.trim().toLowerCase() ? initialDishId : null,
-        })
-          .catch((caught: unknown) => setError(messageFrom(caught)))
-          .finally(() => setSaving(false))
+        const dishEntryId =
+          initialDishId && dishName.trim().toLowerCase() === initialDishName.trim().toLowerCase() ? initialDishId : null
+        const action = destination.startsWith('group:')
+          ? onSubmitGroup?.({
+              groupId: destination.slice('group:'.length),
+              restaurantId,
+              dishName,
+              note,
+              dishEntryId,
+            }) ?? Promise.reject(new Error('Pick a group you belong to.'))
+          : onSubmit({
+              toUserId: destination.slice('friend:'.length),
+              restaurantId,
+              dishName,
+              note,
+              dishEntryId,
+            })
+        void action.catch((caught: unknown) => setError(messageFrom(caught))).finally(() => setSaving(false))
       }}
     >
       <div className="sheet-body">
       <p className="text-sm text-muted">
         At <span className="font-medium text-ink">{restaurantName}</span>
       </p>
-      <Field label="Friend">
-        <select id="rec-friend" className="field" value={toUserId} onChange={(event) => setToUserId(event.target.value)}>
-          {friends.map((friend) => (
-            <option key={friend.id} value={friend.id}>
-              {friend.displayName} (@{friend.handle})
-            </option>
-          ))}
+      <Field label="Send to">
+        <select id="rec-friend" className="field" value={destination} onChange={(event) => setDestination(event.target.value)}>
+          {friends.length > 0 ? (
+            <optgroup label="Friends">
+              {friends.map((friend) => (
+                <option key={friend.id} value={`friend:${friend.id}`}>
+                  {friend.displayName} (@{friend.handle})
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          {groups.length > 0 ? (
+            <optgroup label="Groups">
+              {groups.map((group) => (
+                <option key={group.id} value={`group:${group.id}`}>
+                  {group.name}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </select>
       </Field>
       <Field label="Dish">

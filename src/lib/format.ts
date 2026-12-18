@@ -62,3 +62,32 @@ export function verdictRank(verdict: Verdict): number {
 export function normalizeHandle(raw: string): string {
   return raw.trim().replace(/^@+/, '').toLowerCase()
 }
+
+export function formatCityState(city: string, state: string): string {
+  const trimmedCity = city.trim()
+  const trimmedState = state.trim()
+  if (trimmedCity && trimmedState) return `${trimmedCity}, ${trimmedState}`
+  return trimmedCity || trimmedState
+}
+
+export function restaurantWhere(place: { city: string; state: string; neighborhood: string }): string {
+  return formatCityState(place.city, place.state) || place.neighborhood.trim()
+}
+
+export function restaurantMeta(place: { cuisine: string; city: string; state: string; neighborhood: string }): string {
+  return [place.cuisine.trim(), restaurantWhere(place)].filter(Boolean).join(' · ')
+}
+
+export function matchesCityState(
+  place: { city: string; state: string; neighborhood?: string },
+  city: string,
+  state: string,
+): boolean {
+  const stateQuery = state.trim().toLowerCase()
+  if (stateQuery && place.state.trim().toLowerCase() !== stateQuery) return false
+  const cityQuery = city.trim().toLowerCase()
+  if (!cityQuery) return true
+  if (place.city.trim().toLowerCase().includes(cityQuery)) return true
+  if (!place.city.trim() && (place.neighborhood ?? '').toLowerCase().includes(cityQuery)) return true
+  return false
+}

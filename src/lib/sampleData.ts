@@ -1,4 +1,4 @@
-import type { DishEntry, Friendship, Recommendation, Restaurant, WantToTry } from '../types'
+import type { DishEntry, FoodGroup, Friendship, GroupMember, GroupRecommendation, Recommendation, Restaurant, WantToTry } from '../types'
 import { daysAgoISODate, daysAgoTimestamp } from './format'
 
 export interface DemoUser {
@@ -19,6 +19,9 @@ export interface DemoState {
   friendships: Friendship[]
   recommendations: Recommendation[]
   wantToTry: WantToTry[]
+  groups: FoodGroup[]
+  groupMembers: GroupMember[]
+  groupRecommendations: GroupRecommendation[]
 }
 
 const EDDIE = '11111111-1111-4111-8111-111111111111'
@@ -32,6 +35,7 @@ const LANTERN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'
 const COAL = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3'
 const DAYLILY = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4'
 const HARBOR = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5'
+const LORO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6'
 
 const RISOTTO = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01'
 const CAKE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02'
@@ -47,6 +51,7 @@ const SCALLION = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb11'
 const FLY = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb12'
 const THREECUP = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb13'
 const OYSTERS = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb14'
+const BRISKET = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb15'
 
 const REC_CRAB = 'cccccccc-cccc-4ccc-8ccc-cccccccccc01'
 const REC_CHICKEN = 'cccccccc-cccc-4ccc-8ccc-cccccccccc02'
@@ -54,6 +59,10 @@ const REC_RICE = 'cccccccc-cccc-4ccc-8ccc-cccccccccc03'
 
 const WANT_CRAB = 'dddddddd-dddd-4ddd-8ddd-dddddddddd01'
 const WANT_CUCUMBER = 'dddddddd-dddd-4ddd-8ddd-dddddddddd02'
+
+const SUPPER = 'ffffffff-ffff-4fff-8fff-fffffffffff1'
+const AUSTIN = 'ffffffff-ffff-4fff-8fff-fffffffffff2'
+const NOODLE = 'ffffffff-ffff-4fff-8fff-fffffffffff3'
 
 export const DEMO_EDDIE_ID = EDDIE
 
@@ -67,11 +76,12 @@ export function createSeed(): DemoState {
   ]
 
   const restaurants: Restaurant[] = [
-    place(OSTERIA, EDDIE, 'Osteria Mare', 'Italian', 'North Beach', 'Ask for the counter if there are two of you. They will tell you what to skip.', 30, 6),
-    place(LANTERN, MAYA, 'Lantern Room', 'Thai', 'Mission', 'No reservations. Put your name in and walk to the park.', 20, 2),
-    place(COAL, EDDIE, 'Little Coal', 'Pizza', 'West Village', 'Cash only. They turn the oven down after 9.', 40, 15),
-    place(DAYLILY, MAYA, 'Daylily', 'Taiwanese', 'Outer Sunset', 'The fermented chili is no joke. Maya can handle it.', 25, 8),
-    place(HARBOR, SAM, 'Harbor & Rye', 'Seafood', 'Embarcadero', 'Sit outside if the wind is down. Oysters change daily.', 18, 4),
+    place(OSTERIA, EDDIE, 'Osteria Mare', 'Italian', 'San Francisco', 'CA', 'North Beach', 'Ask for the counter if there are two of you. They will tell you what to skip.', 30, 6),
+    place(LANTERN, MAYA, 'Lantern Room', 'Thai', 'San Francisco', 'CA', 'Mission', 'No reservations. Put your name in and walk to the park.', 20, 2),
+    place(COAL, EDDIE, 'Little Coal', 'Pizza', 'New York', 'NY', 'West Village', 'Cash only. They turn the oven down after 9.', 40, 15),
+    place(DAYLILY, MAYA, 'Daylily', 'Taiwanese', 'San Francisco', 'CA', 'Outer Sunset', 'The fermented chili is no joke. Maya can handle it.', 25, 8),
+    place(HARBOR, SAM, 'Harbor & Rye', 'Seafood', 'San Francisco', 'CA', 'Embarcadero', 'Sit outside if the wind is down. Oysters change daily.', 18, 4),
+    place(LORO, MAYA, 'Loro', 'Texas BBQ', 'Austin', 'TX', '', 'Order at the counter. The burnt ends go fast.', 12, 5),
   ]
 
   const dishes: DishEntry[] = [
@@ -89,6 +99,7 @@ export function createSeed(): DemoState {
     entry(FLY, EDDIE, DAYLILY, 'Fly’s head', 'main', 'skip', 2, false, 'Too funky for me. Order it if you like chopped fermented greens.', 8),
     entry(THREECUP, MAYA, DAYLILY, 'Three cup chicken', 'main', 'loved', 5, true, 'Sweet basil, soy, and sesame. This is the one to copy at home.', 8),
     entry(OYSTERS, SAM, HARBOR, 'Oysters, half dozen', 'appetizer', 'loved', 5, true, 'Ask what is briniest today and start there.', 4),
+    entry(BRISKET, MAYA, LORO, 'Brisket burnt ends', 'main', 'loved', 5, true, 'Pepper jelly on the side. Get the cornbread if it’s still warm.', 5),
   ]
 
   const friendships: Friendship[] = [
@@ -155,6 +166,30 @@ export function createSeed(): DemoState {
     },
   ]
 
+  const groups: FoodGroup[] = [
+    foodGroup(SUPPER, EDDIE, 'Sunday Supper Club', 'A standing table for people who text the group chat before they book.', 'San Francisco', 'CA', 21),
+    foodGroup(AUSTIN, MAYA, 'Austin Weekenders', 'Planning the next trip. Brisket first, arguments about tortillas second.', 'Austin', 'TX', 14),
+    foodGroup(NOODLE, JORDAN, 'Noodle Night', 'Weeknight bowls, no reservations, strong opinions about broth.', 'San Francisco', 'CA', 10),
+  ]
+
+  const groupMembers: GroupMember[] = [
+    member('99999999-9999-4999-8999-999999999901', SUPPER, EDDIE, 'admin', 'approved', 21),
+    member('99999999-9999-4999-8999-999999999902', SUPPER, MAYA, 'member', 'approved', 20),
+    member('99999999-9999-4999-8999-999999999903', SUPPER, JORDAN, 'member', 'approved', 18),
+    member('99999999-9999-4999-8999-999999999904', SUPPER, PRIYA, 'member', 'pending', 1),
+    member('99999999-9999-4999-8999-999999999905', AUSTIN, MAYA, 'admin', 'approved', 14),
+    member('99999999-9999-4999-8999-999999999906', AUSTIN, SAM, 'member', 'approved', 11),
+    member('99999999-9999-4999-8999-999999999907', NOODLE, JORDAN, 'admin', 'approved', 10),
+    member('99999999-9999-4999-8999-999999999908', NOODLE, EDDIE, 'member', 'approved', 9),
+  ]
+
+  const groupRecommendations: GroupRecommendation[] = [
+    groupRec('abababab-abab-4aba-8aba-ababababab01', SUPPER, MAYA, DAYLILY, 'Three cup chicken', 'Sweet basil, soy, and sesame. This is the one to order if you only get one thing.', THREECUP, 7),
+    groupRec('abababab-abab-4aba-8aba-ababababab02', SUPPER, JORDAN, OSTERIA, 'Tiramisu', 'Lighter than it looks. Worth saving room for.', TIRAMISU, 6),
+    groupRec('abababab-abab-4aba-8aba-ababababab03', SUPPER, MAYA, LORO, 'Brisket burnt ends', 'If the trip is Austin, start here. Pepper jelly on the side.', BRISKET, 4),
+    groupRec('abababab-abab-4aba-8aba-ababababab04', AUSTIN, SAM, LORO, 'Brisket burnt ends', 'Maya was right. Go before the tray is gone.', null, 3),
+  ]
+
   return {
     users,
     sessionUserId: EDDIE,
@@ -163,6 +198,9 @@ export function createSeed(): DemoState {
     friendships,
     recommendations,
     wantToTry,
+    groups,
+    groupMembers,
+    groupRecommendations,
   }
 }
 
@@ -183,6 +221,8 @@ function place(
   createdBy: string,
   name: string,
   cuisine: string,
+  city: string,
+  state: string,
   neighborhood: string,
   notes: string,
   createdDaysAgo: number,
@@ -193,10 +233,67 @@ function place(
     createdBy,
     name,
     cuisine,
+    city,
+    state,
     neighborhood,
     notes,
     createdAt: daysAgoTimestamp(createdDaysAgo),
     updatedAt: daysAgoTimestamp(updatedDaysAgo),
+  }
+}
+
+function foodGroup(
+  id: string,
+  createdBy: string,
+  name: string,
+  description: string,
+  city: string,
+  state: string,
+  daysAgo: number,
+): FoodGroup {
+  return {
+    id,
+    createdBy,
+    name,
+    description,
+    city,
+    state,
+    createdAt: daysAgoTimestamp(daysAgo),
+    updatedAt: daysAgoTimestamp(daysAgo),
+  }
+}
+
+function member(
+  id: string,
+  groupId: string,
+  userId: string,
+  role: GroupMember['role'],
+  status: GroupMember['status'],
+  daysAgo: number,
+): GroupMember {
+  const stamp = daysAgoTimestamp(daysAgo)
+  return { id, groupId, userId, role, status, createdAt: stamp, updatedAt: stamp }
+}
+
+function groupRec(
+  id: string,
+  groupId: string,
+  fromUserId: string,
+  restaurantId: string,
+  dishName: string,
+  note: string,
+  dishEntryId: string | null,
+  daysAgo: number,
+): GroupRecommendation {
+  return {
+    id,
+    groupId,
+    fromUserId,
+    restaurantId,
+    dishName,
+    note,
+    dishEntryId,
+    createdAt: daysAgoTimestamp(daysAgo),
   }
 }
 

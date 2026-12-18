@@ -4,7 +4,11 @@ import { api } from '../lib/api'
 import { messageFrom } from '../lib/errors'
 import type {
   DishInput,
+  FoodGroup,
   Friendship,
+  GroupInput,
+  GroupMember,
+  GroupRecommendationInput,
   PublicProfile,
   RecommendationInput,
   Restaurant,
@@ -20,6 +24,8 @@ interface DataValue extends Snapshot {
   friends: PublicProfile[]
   incomingRequests: Friendship[]
   outgoingRequests: Friendship[]
+  myGroups: FoodGroup[]
+  adminJoinRequests: GroupMember[]
   refresh: () => Promise<void>
   saveRestaurant: (input: RestaurantInput, id?: string) => Promise<Restaurant>
   deleteRestaurant: (id: string) => Promise<void>
@@ -32,6 +38,13 @@ interface DataValue extends Snapshot {
   dismissRecommendation: (id: string) => Promise<void>
   saveWantToTry: (input: WantToTryInput) => Promise<void>
   removeWantToTry: (id: string) => Promise<void>
+  createGroup: (input: GroupInput) => Promise<FoodGroup>
+  requestToJoin: (groupId: string) => Promise<void>
+  reviewJoinRequest: (memberId: string, decision: 'approved' | 'declined') => Promise<void>
+  removeGroupMember: (memberId: string) => Promise<void>
+  promoteGroupMember: (memberId: string) => Promise<void>
+  leaveGroup: (groupId: string) => Promise<void>
+  sendGroupRecommendation: (input: GroupRecommendationInput) => Promise<void>
 }
 
 const DataContext = createContext<DataValue | null>(null)
@@ -101,6 +114,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [snapshot.friendships, user],
   )
 
+  const myGroups = useMemo(() => {
+    if (!user) return []
+    const ids = new Set(
+      snapshot.groupMembers
+        .filter((member) => member.userId === user.id && member.status === 'approved')
+        .map((member) => member.groupId),
+    )
+    return snapshot.groups.filter((group) => ids.has(group.id)).sort((a, b) => a.name.localeCompare(b.name))
+  }, [snapshot.groupMembers, snapshot.groups, user])
+
+  const adminJoinRequests = useMemo(() => {
+    if (!user) return []
+    const adminGroups = new Set(
+      snapshot.groupMembers
+        .filter((member) => member.userId === user.id && member.role === 'admin' && member.status === 'approved')
+        .map((member) => member.groupId),
+    )
+    return snapshot.groupMembers.filter((member) => member.status === 'pending' && adminGroups.has(member.groupId))
+  }, [snapshot.groupMembers, user])
+
   const value: DataValue = {
     ...snapshot,
     loaded,
@@ -108,6 +141,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     friends,
     incomingRequests,
     outgoingRequests,
+    myGroups,
+    adminJoinRequests,
     refresh,
     saveRestaurant,
     deleteRestaurant: (id) => run(() => api.deleteRestaurant(id)),
@@ -120,6 +155,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
     dismissRecommendation: (id) => run(() => api.dismissRecommendation(id)),
     saveWantToTry: (input) => run(() => api.saveWantToTry(input)),
     removeWantToTry: (id) => run(() => api.removeWantToTry(id)),
+    createGroup: async (input) => {
+      const saved = await api.createGroup(input)
+      await refresh()
+      return saved
+    },
+    requestToJoin: (groupId) => run(() => api.requestToJoin(groupId)),
+    reviewJoinRequest: (memberId, decision) => run(() => api.reviewJoinRequest(memberId, decision)),
+    removeGroupMember: (memberId) => run(() => api.removeGroupMember(memberId)),
+    promoteGroupMember: (memberId) => run(() => api.promoteGroupMember(memberId)),
+    leaveGroup: (groupId) => run(() => api.leaveGroup(groupId)),
+    sendGroupRecommendation: (input) => run(() => api.sendGroupRecommendation(input)),
   }
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>

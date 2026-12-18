@@ -1,11 +1,11 @@
-import type { AppApi, DishEntry, Friendship, Profile, PublicProfile, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
+import type { AppApi, DishEntry, FoodGroup, Friendship, GroupMember, GroupRecommendation, Profile, PublicProfile, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
 import { colorFromHandle } from './constants'
 import { AppError } from './errors'
 import { sameDishName } from './format'
 import { createSeed, type DemoState, type DemoUser } from './sampleData'
-import { validateDish, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
+import { validateDish, validateGroup, validateGroupRecommendation, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
 
-export const DEMO_STORAGE_KEY = 'diltit.demo.v1'
+export const DEMO_STORAGE_KEY = 'diltit.demo.v2'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -37,7 +37,10 @@ function isState(value: unknown): value is DemoState {
     Array.isArray(state.dishes) &&
     Array.isArray(state.friendships) &&
     Array.isArray(state.recommendations) &&
-    Array.isArray(state.wantToTry)
+    Array.isArray(state.wantToTry) &&
+    Array.isArray(state.groups) &&
+    Array.isArray(state.groupMembers) &&
+    Array.isArray(state.groupRecommendations)
   )
 }
 
@@ -76,8 +79,31 @@ function areFriends(state: DemoState, a: string, b: string): boolean {
   )
 }
 
+function sharesGroup(state: DemoState, a: string, b: string): boolean {
+  if (a === b) return false
+  const mine = new Set(
+    state.groupMembers.filter((member) => member.userId === a && member.status === 'approved').map((member) => member.groupId),
+  )
+  return state.groupMembers.some((member) => member.userId === b && member.status === 'approved' && mine.has(member.groupId))
+}
+
+function isApprovedMember(state: DemoState, groupId: string, userId: string): boolean {
+  return state.groupMembers.some((member) => member.groupId === groupId && member.userId === userId && member.status === 'approved')
+}
+
+function isGroupAdmin(state: DemoState, groupId: string, userId: string): boolean {
+  return state.groupMembers.some(
+    (member) => member.groupId === groupId && member.userId === userId && member.role === 'admin' && member.status === 'approved',
+  )
+}
+
 function canSeeDish(state: DemoState, viewerId: string, ownerId: string): boolean {
-  return viewerId === ownerId || areFriends(state, viewerId, ownerId)
+  return viewerId === ownerId || areFriends(state, viewerId, ownerId) || sharesGroup(state, viewerId, ownerId)
+}
+
+function canSeeMember(state: DemoState, viewerId: string, member: GroupMember): boolean {
+  if (member.userId === viewerId || member.status === 'approved') return true
+  return isGroupAdmin(state, member.groupId, viewerId)
 }
 
 function buildSnapshot(state: DemoState, userId: string): Snapshot {
@@ -124,8 +150,31 @@ function buildSnapshot(state: DemoState, userId: string): Snapshot {
     }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
+  const groups = state.groups
+    .map((group) => ({
+      ...group,
+      creator: group.createdBy ? publicOf(users, group.createdBy) : undefined,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+
+  const groupMembers = state.groupMembers
+    .filter((member) => canSeeMember(state, userId, member))
+    .map((member) => ({
+      ...member,
+      profile: publicOf(users, member.userId),
+    }))
+
+  const groupRecommendations = state.groupRecommendations
+    .filter((item) => isApprovedMember(state, item.groupId, userId))
+    .map((item) => ({
+      ...item,
+      fromUser: publicOf(users, item.fromUserId),
+      restaurant: briefRestaurant(restaurantMap.get(item.restaurantId)),
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+
   restaurants.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  return { restaurants, dishes, friendships, recommendations, wantToTry }
+  return { restaurants, dishes, friendships, recommendations, wantToTry, groups, groupMembers, groupRecommendations }
 }
 
 function publicOf(users: Map<string, DemoUser>, id: string): PublicProfile | undefined {
@@ -139,6 +188,8 @@ function briefRestaurant(restaurant: Restaurant | undefined): Recommendation['re
     id: restaurant.id,
     name: restaurant.name,
     cuisine: restaurant.cuisine,
+    city: restaurant.city,
+    state: restaurant.state,
     neighborhood: restaurant.neighborhood,
   }
 }
@@ -184,9 +235,8 @@ export const demoApi = {
       createdAt: nowIso(),
     }
     state.users.push(user)
-    state.sessionUserId = user.id
     persist(state)
-    return { profile: toProfile(user), needsConfirmation: false }
+    return { profile: null, needsConfirmation: true }
   },
 
   async signOut() {
@@ -230,7 +280,8 @@ export const demoApi = {
       if (existing.createdBy !== user.id) throw new AppError('You can only edit a restaurant you added.')
       existing.name = clean.name
       existing.cuisine = clean.cuisine
-      existing.neighborhood = clean.neighborhood
+      existing.city = clean.city
+      existing.state = clean.state
       existing.notes = clean.notes
       existing.updatedAt = stamp
       persist(state)
@@ -240,6 +291,7 @@ export const demoApi = {
       id: crypto.randomUUID(),
       createdBy: user.id,
       ...clean,
+      neighborhood: '',
       createdAt: stamp,
       updatedAt: stamp,
     }
@@ -258,6 +310,7 @@ export const demoApi = {
     state.dishes = state.dishes.filter((dish) => dish.restaurantId !== id)
     state.recommendations = state.recommendations.filter((recommendation) => recommendation.restaurantId !== id)
     state.wantToTry = state.wantToTry.filter((item) => item.restaurantId !== id)
+    state.groupRecommendations = state.groupRecommendations.filter((item) => item.restaurantId !== id)
     persist(state)
   },
 
@@ -295,6 +348,9 @@ export const demoApi = {
     if (existing.userId !== user.id) throw new AppError('You can only delete a dish you logged.')
     state.dishes = state.dishes.filter((dish) => dish.id !== id)
     for (const recommendation of state.recommendations) {
+      if (recommendation.dishEntryId === id) recommendation.dishEntryId = null
+    }
+    for (const recommendation of state.groupRecommendations) {
       if (recommendation.dishEntryId === id) recommendation.dishEntryId = null
     }
     persist(state)
@@ -436,7 +492,145 @@ export const demoApi = {
     persist(state)
   },
 
+  async createGroup(input) {
+    const clean = validateGroup(input)
+    const state = load()
+    const user = requireUser(state)
+    const stamp = nowIso()
+    const group: FoodGroup = {
+      id: crypto.randomUUID(),
+      createdBy: user.id,
+      ...clean,
+      createdAt: stamp,
+      updatedAt: stamp,
+    }
+    const membership: GroupMember = {
+      id: crypto.randomUUID(),
+      groupId: group.id,
+      userId: user.id,
+      role: 'admin',
+      status: 'approved',
+      createdAt: stamp,
+      updatedAt: stamp,
+    }
+    state.groups.push(group)
+    state.groupMembers.push(membership)
+    persist(state)
+    return group
+  },
+
+  async requestToJoin(groupId) {
+    const state = load()
+    const user = requireUser(state)
+    if (!state.groups.some((group) => group.id === groupId)) throw new AppError('That group is gone.')
+    const existing = state.groupMembers.find((member) => member.groupId === groupId && member.userId === user.id)
+    if (existing?.status === 'approved') throw new AppError('You’re already in this group.')
+    if (existing?.status === 'pending') throw new AppError('You already asked to join.')
+    const stamp = nowIso()
+    if (existing) {
+      existing.status = 'pending'
+      existing.role = 'member'
+      existing.updatedAt = stamp
+      persist(state)
+      return
+    }
+    state.groupMembers.push({
+      id: crypto.randomUUID(),
+      groupId,
+      userId: user.id,
+      role: 'member',
+      status: 'pending',
+      createdAt: stamp,
+      updatedAt: stamp,
+    })
+    persist(state)
+  },
+
+  async reviewJoinRequest(memberId, decision) {
+    const state = load()
+    const user = requireUser(state)
+    const member = state.groupMembers.find((item) => item.id === memberId)
+    if (!member || member.status !== 'pending') throw new AppError('That request isn’t waiting on you.')
+    if (member.userId === user.id || !isGroupAdmin(state, member.groupId, user.id)) {
+      throw new AppError('Only a group admin can review that request.')
+    }
+    member.status = decision
+    member.role = 'member'
+    member.updatedAt = nowIso()
+    persist(state)
+  },
+
+  async removeGroupMember(memberId) {
+    const state = load()
+    const user = requireUser(state)
+    const member = state.groupMembers.find((item) => item.id === memberId)
+    if (!member) return
+    if (member.userId === user.id || !isGroupAdmin(state, member.groupId, user.id)) {
+      throw new AppError('You can only remove a member of a group you admin.')
+    }
+    assertKeepsAdmin(state, member)
+    state.groupMembers = state.groupMembers.filter((item) => item.id !== memberId)
+    persist(state)
+  },
+
+  async promoteGroupMember(memberId) {
+    const state = load()
+    const user = requireUser(state)
+    const member = state.groupMembers.find((item) => item.id === memberId)
+    if (!member || member.status !== 'approved') throw new AppError('Promote someone who has already joined.')
+    if (member.userId === user.id || !isGroupAdmin(state, member.groupId, user.id)) {
+      throw new AppError('Only a group admin can promote a member.')
+    }
+    member.role = 'admin'
+    member.updatedAt = nowIso()
+    persist(state)
+  },
+
+  async leaveGroup(groupId) {
+    const state = load()
+    const user = requireUser(state)
+    const member = state.groupMembers.find((item) => item.groupId === groupId && item.userId === user.id)
+    if (!member) return
+    assertKeepsAdmin(state, member)
+    state.groupMembers = state.groupMembers.filter((item) => item.id !== member.id)
+    persist(state)
+  },
+
+  async sendGroupRecommendation(input) {
+    const clean = validateGroupRecommendation(input)
+    const state = load()
+    const user = requireUser(state)
+    if (!isApprovedMember(state, clean.groupId, user.id)) throw new AppError('Join the group before you recommend a dish there.')
+    if (!state.restaurants.some((restaurant) => restaurant.id === clean.restaurantId)) {
+      throw new AppError('That restaurant is gone.')
+    }
+    if (clean.dishEntryId) {
+      const dish = state.dishes.find((item) => item.id === clean.dishEntryId)
+      if (!dish || !canSeeDish(state, user.id, dish.userId)) throw new AppError('That dish is not available to recommend.')
+    }
+    const recommendation: GroupRecommendation = {
+      id: crypto.randomUUID(),
+      groupId: clean.groupId,
+      fromUserId: user.id,
+      restaurantId: clean.restaurantId,
+      dishName: clean.dishName,
+      note: clean.note,
+      dishEntryId: clean.dishEntryId,
+      createdAt: nowIso(),
+    }
+    state.groupRecommendations.push(recommendation)
+    persist(state)
+  },
+
   async resetDemo() {
     persist(createSeed())
   },
 } satisfies AppApi
+
+function assertKeepsAdmin(state: DemoState, member: GroupMember) {
+  if (member.role !== 'admin' || member.status !== 'approved') return
+  const others = state.groupMembers.some(
+    (item) => item.id !== member.id && item.groupId === member.groupId && item.role === 'admin' && item.status === 'approved',
+  )
+  if (!others) throw new AppError('A group needs at least one admin. Promote someone else first.')
+}

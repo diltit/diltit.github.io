@@ -8,6 +8,7 @@ import { DataProvider } from './context/DataContext'
 import { ToastProvider } from './context/ToastContext'
 import { AuthPage } from './pages/AuthPage'
 import { FriendsPage } from './pages/FriendsPage'
+import { GroupPage } from './pages/GroupPage'
 import { HomePage } from './pages/HomePage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RecommendationsPage } from './pages/RecommendationsPage'
@@ -73,6 +74,7 @@ function AppRoutes() {
           <Route path="/restaurants/:restaurantId" element={<RestaurantPage />} />
           <Route path="/recommendations" element={<RecommendationsPage />} />
           <Route path="/friends" element={<FriendsPage />} />
+          <Route path="/friends/groups/:groupId" element={<GroupPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

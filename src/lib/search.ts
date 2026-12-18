@@ -1,10 +1,13 @@
 import type { Category, DishEntry, Restaurant, Verdict } from '../types'
+import { formatCityState, matchesCityState } from './format'
 
 export interface SearchState {
   query: string
   verdict: 'all' | Verdict | 'must'
   cuisine: string
   category: 'all' | Category
+  city: string
+  state: string
 }
 
 export function searchStateFromParams(params: URLSearchParams): SearchState {
@@ -27,11 +30,20 @@ export function searchStateFromParams(params: URLSearchParams): SearchState {
     verdict,
     cuisine: params.get('cuisine') ?? 'all',
     category,
+    city: params.get('city') ?? '',
+    state: params.get('state') ?? '',
   }
 }
 
 export function isDirectoryMode(state: SearchState): boolean {
-  return !state.query.trim() && state.verdict === 'all' && state.cuisine === 'all' && state.category === 'all'
+  return (
+    !state.query.trim() &&
+    state.verdict === 'all' &&
+    state.cuisine === 'all' &&
+    state.category === 'all' &&
+    !state.city.trim() &&
+    !state.state.trim()
+  )
 }
 
 function restaurantById(restaurants: Restaurant[], id: string): Restaurant | undefined {
@@ -44,6 +56,8 @@ function dishMatches(dish: DishEntry, restaurants: Restaurant[], state: SearchSt
   if (state.verdict !== 'all' && state.verdict !== 'must' && dish.verdict !== state.verdict) return false
   if (state.category !== 'all' && dish.category !== state.category) return false
   if (state.cuisine !== 'all' && (restaurant?.cuisine ?? '').toLowerCase() !== state.cuisine.toLowerCase()) return false
+  if (restaurant && !matchesCityState(restaurant, state.city, state.state)) return false
+  if (!restaurant && (state.city.trim() || state.state.trim())) return false
   const query = state.query.trim().toLowerCase()
   if (!query) return true
   const blob = [
@@ -52,6 +66,9 @@ function dishMatches(dish: DishEntry, restaurants: Restaurant[], state: SearchSt
     restaurant?.name,
     restaurant?.cuisine,
     restaurant?.neighborhood,
+    restaurant ? formatCityState(restaurant.city, restaurant.state) : '',
+    restaurant?.city,
+    restaurant?.state,
     dish.author?.displayName,
     dish.author?.handle,
   ]
@@ -63,9 +80,15 @@ function dishMatches(dish: DishEntry, restaurants: Restaurant[], state: SearchSt
 
 function restaurantMatches(restaurant: Restaurant, state: SearchState): boolean {
   if (state.cuisine !== 'all' && restaurant.cuisine.toLowerCase() !== state.cuisine.toLowerCase()) return false
+  if (!matchesCityState(restaurant, state.city, state.state)) return false
   const query = state.query.trim().toLowerCase()
-  if (!query) return state.cuisine !== 'all'
-  return `${restaurant.name} ${restaurant.cuisine} ${restaurant.neighborhood} ${restaurant.notes}`.toLowerCase().includes(query)
+  if (!query) {
+    if (state.verdict !== 'all' || state.category !== 'all') return false
+    return state.cuisine !== 'all' || Boolean(state.city.trim() || state.state.trim())
+  }
+  return `${restaurant.name} ${restaurant.cuisine} ${restaurant.neighborhood} ${formatCityState(restaurant.city, restaurant.state)} ${restaurant.city} ${restaurant.state} ${restaurant.notes}`
+    .toLowerCase()
+    .includes(query)
 }
 
 function activity(restaurant: Restaurant, dishes: DishEntry[]): string {
