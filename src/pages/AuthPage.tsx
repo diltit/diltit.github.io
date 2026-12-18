@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Mark } from '../components/Mark'
 import { Field, FormError } from '../components/ui'
@@ -20,9 +20,16 @@ export function AuthPage() {
   const [saving, setSaving] = useState(false)
   usePageTitle(pendingEmail ? 'Check your email' : mode === 'in' ? 'Sign in' : 'Create account')
 
+  useEffect(() => {
+    if (pendingEmail) window.scrollTo(0, 0)
+  }, [pendingEmail])
+
   return (
     <div className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-5 py-10">
-      <Mark className="h-12 w-12" />
+      <div className="flex flex-col items-start">
+        <Mark className="h-28 w-28" alt="Did I Like That?" />
+        <p className="mt-3 font-serif text-lg text-ink">Did I Like That?</p>
+      </div>
       <h1 className="mt-5 text-4xl sm:text-5xl">Remember the dish, not just the place.</h1>
       <p className="mt-3 text-muted">A pocket notebook for the meals worth repeating — and the ones to skip next time.</p>
 

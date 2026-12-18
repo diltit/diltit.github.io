@@ -34,7 +34,7 @@ function Gate() {
     return (
       <div className="grid min-h-screen place-items-center bg-paper px-6 text-center">
         <div className="max-w-md">
-          <Mark className="mx-auto h-12 w-12" />
+          <Mark className="mx-auto h-24 w-24" alt="Did I Like That?" />
           <h1 className="mt-4 text-3xl">Couldn’t open your notebook.</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">{bootError}</p>
           <button type="button" className="btn-primary mt-5" onClick={() => void signOut()}>
@@ -101,7 +101,7 @@ function Splash() {
   return (
     <div className="grid min-h-screen place-items-center bg-paper">
       <div className="text-center">
-        <Mark className="mx-auto h-12 w-12" />
+        <Mark className="mx-auto h-24 w-24" alt="Did I Like That?" />
         <p className="mt-4 font-serif text-2xl">Did I Like That?</p>
       </div>
     </div>

@@ -35,15 +35,15 @@ export function AppShell({ showNav, children }: { showNav: boolean; children: Re
       <div className="min-w-0">
         {showNav ? (
           <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-line/80 bg-paper/90 px-4 py-3 backdrop-blur lg:hidden">
-            <Link to="/" className="flex items-center gap-2">
-              <Mark className="h-8 w-8" />
+            <Link to="/" className="flex items-center gap-2.5">
+              <Mark className="h-10 w-10" />
               <span className="font-serif text-lg leading-none">Did I Like That?</span>
             </Link>
           </header>
         ) : (
           <header className="flex items-center px-4 py-4">
-            <Link to={user ? '/' : '/signin'} className="flex items-center gap-2">
-              <Mark className="h-8 w-8" />
+            <Link to={user ? '/' : '/signin'} className="flex items-center gap-2.5">
+              <Mark className="h-10 w-10" />
               <span className="font-serif text-lg leading-none">Did I Like That?</span>
             </Link>
           </header>
@@ -103,8 +103,8 @@ function DemoBanner() {
 function Sidebar({ recs, friends }: { recs: number; friends: number }) {
   return (
     <aside className="sticky top-0 hidden h-screen flex-col border-r border-line bg-cream/80 px-4 py-6 lg:flex">
-      <Link to="/" className="flex items-center gap-2 px-2">
-        <Mark />
+      <Link to="/" className="flex items-center gap-2.5 px-2">
+        <Mark className="h-11 w-11" />
         <span className="font-serif text-lg leading-tight">Did I Like That?</span>
       </Link>
       <nav className="mt-8 flex flex-col gap-1" aria-label="Primary">
