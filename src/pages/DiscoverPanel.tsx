@@ -9,11 +9,12 @@ import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
 import { US_STATES } from '../lib/constants'
 import { demoMode } from '../lib/config'
-import { buildDiscoverFeed, discoverHasCityMatch, filterDiscoverFeed, type DiscoverScope } from '../lib/discover'
+import { buildDiscoverFeed, discoverHasCityMatch, filterDiscoverFeed } from '../lib/discover'
 import { messageFrom } from '../lib/errors'
 import { formatCityState, restaurantWhere } from '../lib/format'
 import { DEMO_NEAR_ME, detectCurrentPlace, type ResolvedPlace } from '../lib/location'
 import { isOnWantList } from '../lib/search'
+import type { DiscoverEndorsement, DiscoverScope } from '../lib/discover'
 
 export function DiscoverPanel() {
   const { user } = useAuth()
@@ -115,7 +116,7 @@ export function DiscoverPanel() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_9.5rem_auto]">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,14rem)_auto]">
         <label className="block">
           <span className="sr-only">Filter Discover by city</span>
           <input
@@ -221,7 +222,7 @@ export function DiscoverPanel() {
                           <p className="mt-1 text-sm text-muted">
                             {endorsement.person.displayName}{' '}
                             {endorsement.kind === 'recommended' ? 'recommended this' : endorsement.kind === 'loved' ? 'loved this' : 'liked this'}
-                            {endorsement.group ? ` · ${endorsement.group.name}` : endorsement.fromFriend ? ' · Friend' : ''}
+                            {sourceBadges(endorsement, scope)}
                           </p>
                           {endorsement.note ? <p className="mt-2 text-sm leading-relaxed">“{endorsement.note}”</p> : null}
                           <button
@@ -298,4 +299,15 @@ export function DiscoverPanel() {
       ) : null}
     </div>
   )
+}
+
+function sourceBadges(endorsement: DiscoverEndorsement, scope: DiscoverScope): string {
+  const labels: string[] = []
+  if (endorsement.fromFriend && (scope === 'all' || scope === 'friends')) labels.push('Friend')
+  const groups =
+    scope === 'all' || scope === 'groups'
+      ? endorsement.groups
+      : endorsement.groups.filter((group) => group.id === scope)
+  for (const group of groups) labels.push(group.name)
+  return labels.map((label) => ` · ${label}`).join('')
 }

@@ -18,7 +18,7 @@ export interface DiscoverEndorsement {
   kind: 'loved' | 'liked' | 'recommended'
   note: string
   person: PublicProfile
-  group: FoodGroup | null
+  groups: FoodGroup[]
   fromFriend: boolean
 }
 
@@ -58,12 +58,7 @@ export function buildDiscoverFeed(
     const memberGroupsForUser = groupsByMember.get(dish.userId) ?? []
     if (!fromFriend && memberGroupsForUser.length === 0) continue
 
-    if (fromFriend) {
-      add(dish.restaurantId, endorsementFromDish(dish, dish.author, null, true))
-    }
-    for (const group of memberGroupsForUser) {
-      add(dish.restaurantId, endorsementFromDish(dish, dish.author, group, fromFriend))
-    }
+    add(dish.restaurantId, endorsementFromDish(dish, dish.author, memberGroupsForUser, fromFriend))
   }
 
   for (const rec of snapshot.recommendations) {
@@ -80,7 +75,7 @@ export function buildDiscoverFeed(
   return [...grouped.values()]
     .map((item) => ({
       ...item,
-      endorsements: dedupeEndorsements(item.endorsements).sort(compareEndorsements),
+      endorsements: mergeEndorsements(item.endorsements).sort(compareEndorsements),
     }))
     .sort((a, b) => a.restaurant.name.localeCompare(b.restaurant.name))
 }
@@ -119,16 +114,16 @@ function memberGroups(members: GroupMember[], groups: Map<string, FoodGroup>): M
 function endorsementFromDish(
   dish: DishEntry,
   person: PublicProfile,
-  group: FoodGroup | null,
+  groups: FoodGroup[],
   fromFriend: boolean,
 ): DiscoverEndorsement {
   return {
-    id: `${dish.id}:${group?.id ?? 'friend'}`,
+    id: dish.id,
     dishName: dish.dishName,
     kind: dish.verdict === 'loved' ? 'loved' : 'liked',
     note: dish.notes,
     person,
-    group,
+    groups,
     fromFriend,
   }
 }
@@ -140,7 +135,7 @@ function endorsementFromFriendRec(rec: Recommendation, person: PublicProfile): D
     kind: 'recommended',
     note: rec.note,
     person,
-    group: null,
+    groups: [],
     fromFriend: true,
   }
 }
@@ -157,28 +152,43 @@ function endorsementFromGroupRec(
     kind: 'recommended',
     note: rec.note,
     person,
-    group,
+    groups: [group],
     fromFriend,
   }
 }
 
 function matchesScope(endorsement: DiscoverEndorsement, scope: DiscoverScope): boolean {
   if (scope === 'all') return true
-  if (scope === 'friends') return endorsement.fromFriend && !endorsement.group
-  if (scope === 'groups') return Boolean(endorsement.group)
-  return endorsement.group?.id === scope
+  if (scope === 'friends') return endorsement.fromFriend
+  if (scope === 'groups') return endorsement.groups.length > 0
+  return endorsement.groups.some((group) => group.id === scope)
 }
 
-function dedupeEndorsements(items: DiscoverEndorsement[]): DiscoverEndorsement[] {
-  const seen = new Set<string>()
-  const result: DiscoverEndorsement[] = []
+function mergeEndorsements(items: DiscoverEndorsement[]): DiscoverEndorsement[] {
+  const merged = new Map<string, DiscoverEndorsement>()
   for (const item of items) {
-    const key = `${item.person.id}:${item.dishName.trim().toLowerCase()}:${item.kind}:${item.group?.id ?? 'friend'}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    result.push(item)
+    const key = `${item.person.id}:${item.dishName.trim().toLowerCase()}`
+    const current = merged.get(key)
+    if (!current) {
+      merged.set(key, { ...item, groups: [...item.groups] })
+      continue
+    }
+    current.fromFriend = current.fromFriend || item.fromFriend
+    current.kind = strongerKind(current.kind, item.kind)
+    if (!current.note && item.note) current.note = item.note
+    for (const group of item.groups) {
+      if (!current.groups.some((existing) => existing.id === group.id)) current.groups.push(group)
+    }
   }
-  return result
+  return [...merged.values()]
+}
+
+function strongerKind(
+  current: DiscoverEndorsement['kind'],
+  next: DiscoverEndorsement['kind'],
+): DiscoverEndorsement['kind'] {
+  const rank = { loved: 0, recommended: 1, liked: 2 }
+  return rank[next] < rank[current] ? next : current
 }
 
 function compareEndorsements(a: DiscoverEndorsement, b: DiscoverEndorsement): number {
