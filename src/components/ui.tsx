@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cx } from '../lib/format'
+import { Mark } from './Mark'
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -23,8 +24,10 @@ export function FormError({ message }: { message: string | null }) {
 export function EmptyState({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
   return (
     <div className="card px-5 py-10 text-center">
+      <Mark className="mx-auto mb-4 h-14 w-14" alt="" />
       <h2>{title}</h2>
       <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-muted">{body}</p>
+      <p className="mt-3 font-serif text-sm italic text-clay">Never forget a great bite.</p>
       {action ? <div className="mt-5">{action}</div> : null}
     </div>
   )

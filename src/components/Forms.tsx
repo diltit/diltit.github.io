@@ -5,6 +5,7 @@ import { CATEGORIES, US_STATES, VERDICTS } from '../lib/constants'
 import { messageFrom } from '../lib/errors'
 import { cx, todayISODate } from '../lib/format'
 import type { DishEntry, DishInput, GroupRecommendationInput, PublicProfile, RecommendationInput, Restaurant, RestaurantInput } from '../types'
+import { FindMePicker } from './FindMePicker'
 import { Field, FormError } from './ui'
 
 export function RestaurantForm({
@@ -12,17 +13,21 @@ export function RestaurantForm({
   restaurants,
   onSubmit,
   onCancel,
+  autoFind = false,
 }: {
   initial?: Restaurant
   restaurants: Restaurant[]
   onSubmit: (input: RestaurantInput) => Promise<void>
   onCancel: () => void
+  autoFind?: boolean
 }) {
   const [name, setName] = useState(initial?.name ?? '')
   const [cuisine, setCuisine] = useState(initial?.cuisine ?? '')
   const [city, setCity] = useState(initial?.city ?? '')
   const [stateCode, setStateCode] = useState(initial?.state ?? '')
   const [notes, setNotes] = useState(initial?.notes ?? '')
+  const [latitude, setLatitude] = useState<number | null>(initial?.latitude ?? null)
+  const [longitude, setLongitude] = useState<number | null>(initial?.longitude ?? null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -39,12 +44,25 @@ export function RestaurantForm({
         if (exact) return
         setSaving(true)
         setError(null)
-        void onSubmit({ name, cuisine, city, state: stateCode, notes })
+        void onSubmit({ name, cuisine, city, state: stateCode, notes, latitude, longitude })
           .catch((caught: unknown) => setError(messageFrom(caught)))
           .finally(() => setSaving(false))
       }}
     >
       <div className="sheet-body">
+      {!initial ? (
+        <FindMePicker
+          autoStart={autoFind}
+          onPick={(spot) => {
+            setName(spot.name)
+            if (spot.cuisine) setCuisine(spot.cuisine)
+            if (spot.city) setCity(spot.city)
+            if (spot.state) setStateCode(spot.state)
+            setLatitude(spot.latitude)
+            setLongitude(spot.longitude)
+          }}
+        />
+      ) : null}
       <Field label="Name">
         <input className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required autoFocus placeholder="Osteria Mare" />
       </Field>
@@ -77,6 +95,11 @@ export function RestaurantForm({
       </div>
       {initial?.neighborhood && !initial.city && !initial.state ? (
         <p className="text-sm text-muted">Older neighborhood note: {initial.neighborhood}. Add a city and state when you know them.</p>
+      ) : null}
+      {latitude != null && longitude != null ? (
+        <p className="text-xs text-muted" data-testid="saved-coords">
+          Saved pin · {latitude.toFixed(4)}, {longitude.toFixed(4)}
+        </p>
       ) : null}
       <Field label="Shared note" hint="Everyone can read this. Keep personal opinions on the dish.">
         <textarea className="field min-h-24 resize-y" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} placeholder="Cash only, ask for the patio…" />

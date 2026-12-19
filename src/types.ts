@@ -15,6 +15,7 @@ export interface PublicProfile {
 export interface Profile extends PublicProfile {
   email?: string
   createdAt: string
+  isAdmin: boolean
 }
 
 export interface Restaurant {
@@ -93,6 +94,7 @@ export interface FoodGroup {
   description: string
   city: string
   state: string
+  archivedAt: string | null
   createdAt: string
   updatedAt: string
   creator?: PublicProfile
@@ -139,6 +141,8 @@ export interface RestaurantInput {
   city: string
   state: string
   notes: string
+  latitude?: number | null
+  longitude?: number | null
 }
 
 export interface DishInput {
@@ -227,7 +231,83 @@ export interface AppApi {
   promoteGroupMember(memberId: string): Promise<void>
   leaveGroup(groupId: string): Promise<void>
   sendGroupRecommendation(input: GroupRecommendationInput): Promise<void>
+  archiveGroup(groupId: string): Promise<void>
+  unarchiveGroup(groupId: string): Promise<void>
+  deleteGroup(groupId: string): Promise<void>
+  getAdminDashboard(): Promise<AdminDashboard>
+  manageAdminGroup(groupId: string, action: AdminGroupAction, name?: string): Promise<void>
   resetDemo?: () => Promise<void>
+}
+
+export type AdminGroupAction = 'rename' | 'archive' | 'unarchive' | 'delete'
+
+export interface AdminKpis {
+  totalUsers: number
+  activeLoggers: number
+  totalRestaurants: number
+  totalDishes: number
+  totalRecommendations: number
+  totalActiveGroups: number
+}
+
+export interface AdminCityBreakdown {
+  city: string
+  state: string
+  restaurantCount: number
+  dishCount: number
+}
+
+export interface AdminLovedRestaurant {
+  id: string
+  name: string
+  city: string
+  state: string
+  lovedCount: number
+}
+
+export interface AdminLovedDish {
+  dishName: string
+  restaurantName: string
+  restaurantId: string
+  lovedCount: number
+}
+
+export interface AdminSignup {
+  id: string
+  displayName: string
+  handle: string
+  createdAt: string
+}
+
+export interface AdminGroupRow {
+  id: string
+  name: string
+  city: string
+  state: string
+  createdAt: string
+  archivedAt: string | null
+  createdBy: string | null
+  creatorName: string
+  creatorHandle: string
+  memberCount: number
+  pendingCount: number
+}
+
+export interface AdminGroupLimitUser {
+  id: string
+  displayName: string
+  handle: string
+  activeGroupCount: number
+}
+
+export interface AdminDashboard {
+  kpis: AdminKpis
+  topCities: AdminCityBreakdown[]
+  topRestaurants: AdminLovedRestaurant[]
+  topDishes: AdminLovedDish[]
+  recentSignups: AdminSignup[]
+  groups: AdminGroupRow[]
+  groupLimitUsers: AdminGroupLimitUser[]
 }
 
 export const emptySnapshot: Snapshot = {

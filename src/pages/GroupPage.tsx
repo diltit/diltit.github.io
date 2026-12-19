@@ -1,6 +1,6 @@
 import { ChevronLeft } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
 import { ConfirmModal, Modal } from '../components/Modal'
 import { VerdictBadge } from '../components/VerdictBadge'
@@ -19,6 +19,7 @@ export function GroupPage() {
   const { user } = useAuth()
   const data = useData()
   const toast = useToast()
+  const navigate = useNavigate()
   const group = data.groups.find((item) => item.id === groupId)
   const [city, setCity] = useState('')
   const [stateCode, setStateCode] = useState('')
@@ -29,6 +30,7 @@ export function GroupPage() {
   const membership = data.groupMembers.find((member) => member.groupId === groupId && member.userId === user?.id)
   const approved = membership?.status === 'approved'
   const isAdmin = approved && membership?.role === 'admin'
+  const canModerate = Boolean(isAdmin || user?.isAdmin)
 
   const members = useMemo(
     () =>
@@ -106,13 +108,14 @@ export function GroupPage() {
         <div className="flex flex-wrap items-center gap-2">
           <h1>{group.name}</h1>
           {membership ? <StatusBadge kind={membership.status === 'approved' && membership.role === 'admin' ? 'admin' : membership.status === 'approved' ? 'member' : membership.status === 'pending' ? 'pending' : 'declined'} /> : null}
+          {group.archivedAt ? <span className="inline-flex rounded-full bg-line px-2.5 py-1 text-xs font-semibold text-muted">Archived</span> : null}
         </div>
         {group.description ? <p className="max-w-xl text-sm leading-relaxed text-muted">{group.description}</p> : null}
         {formatCityState(group.city, group.state) ? (
           <p className="text-sm text-muted">Home base · {formatCityState(group.city, group.state)}</p>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          {!membership || membership.status === 'declined' ? (
+          {!group.archivedAt && (!membership || membership.status === 'declined') ? (
             <button type="button" className="btn-primary" data-testid="request-join" onClick={() => run(() => data.requestToJoin(group.id), 'Request sent')}>
               {membership?.status === 'declined' ? 'Request again' : 'Request to Join'}
             </button>
@@ -138,8 +141,54 @@ export function GroupPage() {
               Leave group
             </button>
           ) : null}
+          {canModerate && !group.archivedAt ? (
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="archive-group"
+              onClick={() =>
+                setConfirm({
+                  title: `Archive ${group.name}?`,
+                  body: 'The group leaves browse lists. You can restore it later.',
+                  confirmLabel: 'Archive group',
+                  run: () => data.archiveGroup(group.id),
+                })
+              }
+            >
+              Archive group
+            </button>
+          ) : null}
+          {canModerate && group.archivedAt ? (
+            <button type="button" className="btn-secondary" onClick={() => run(() => data.unarchiveGroup(group.id), 'Group restored')}>
+              Unarchive group
+            </button>
+          ) : null}
+          {canModerate ? (
+            <button
+              type="button"
+              className="btn-ghost text-clay"
+              data-testid="delete-group"
+              onClick={() =>
+                setConfirm({
+                  title: `Delete ${group.name}?`,
+                  body: 'This removes the group, its members, and its recommendations.',
+                  confirmLabel: 'Delete group',
+                  run: async () => {
+                    await data.deleteGroup(group.id)
+                    toast('Group deleted')
+                    navigate('/friends?tab=groups')
+                  },
+                })
+              }
+            >
+              Delete group
+            </button>
+          ) : null}
         </div>
       </div>
+      {group.archivedAt ? (
+        <p className="rounded-2xl bg-goldSoft px-3 py-2 text-sm text-ink">This group is archived, so it no longer shows up in browse lists.</p>
+      ) : null}
 
       {isAdmin && pending.length > 0 ? (
         <section className="space-y-3">

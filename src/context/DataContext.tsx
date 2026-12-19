@@ -45,6 +45,9 @@ interface DataValue extends Snapshot {
   promoteGroupMember: (memberId: string) => Promise<void>
   leaveGroup: (groupId: string) => Promise<void>
   sendGroupRecommendation: (input: GroupRecommendationInput) => Promise<void>
+  archiveGroup: (groupId: string) => Promise<void>
+  unarchiveGroup: (groupId: string) => Promise<void>
+  deleteGroup: (groupId: string) => Promise<void>
 }
 
 const DataContext = createContext<DataValue | null>(null)
@@ -121,7 +124,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         .filter((member) => member.userId === user.id && member.status === 'approved')
         .map((member) => member.groupId),
     )
-    return snapshot.groups.filter((group) => ids.has(group.id)).sort((a, b) => a.name.localeCompare(b.name))
+    return snapshot.groups.filter((group) => ids.has(group.id) && !group.archivedAt).sort((a, b) => a.name.localeCompare(b.name))
   }, [snapshot.groupMembers, snapshot.groups, user])
 
   const adminJoinRequests = useMemo(() => {
@@ -131,7 +134,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         .filter((member) => member.userId === user.id && member.role === 'admin' && member.status === 'approved')
         .map((member) => member.groupId),
     )
-    return snapshot.groupMembers.filter((member) => member.status === 'pending' && adminGroups.has(member.groupId))
+    const active = new Set(snapshot.groups.filter((group) => !group.archivedAt).map((group) => group.id))
+    return snapshot.groupMembers.filter((member) => member.status === 'pending' && adminGroups.has(member.groupId) && active.has(member.groupId))
   }, [snapshot.groupMembers, user])
 
   const value: DataValue = {
@@ -166,6 +170,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     promoteGroupMember: (memberId) => run(() => api.promoteGroupMember(memberId)),
     leaveGroup: (groupId) => run(() => api.leaveGroup(groupId)),
     sendGroupRecommendation: (input) => run(() => api.sendGroupRecommendation(input)),
+    archiveGroup: (groupId) => run(() => api.archiveGroup(groupId)),
+    unarchiveGroup: (groupId) => run(() => api.unarchiveGroup(groupId)),
+    deleteGroup: (groupId) => run(() => api.deleteGroup(groupId)),
   }
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>

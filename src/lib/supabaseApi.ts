@@ -1,4 +1,6 @@
 import type {
+  AdminDashboard,
+  AdminGroupAction,
   AppApi,
   DishEntry,
   FoodGroup,
@@ -24,6 +26,7 @@ interface ProfileRow {
   handle: string
   avatar_color: string
   avatar_url?: string | null
+  is_admin?: boolean | null
   created_at?: string
 }
 
@@ -103,6 +106,7 @@ interface GroupRow {
   description: string
   city: string
   state: string
+  archived_at?: string | null
   created_at: string
   updated_at: string
   creator?: ProfileRow | ProfileRow[] | null
@@ -136,7 +140,8 @@ type BriefRestaurantRow = Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'city'
 
 const profileEmbed = 'id, display_name, handle, avatar_color, avatar_url'
 const restaurantColumns = 'id, created_by, name, cuisine, city, state, neighborhood, notes, latitude, longitude, created_at, updated_at'
-const profileColumns = 'id, display_name, handle, avatar_color, avatar_url, created_at'
+const profileColumns = 'id, display_name, handle, avatar_color, avatar_url, is_admin, created_at'
+const groupColumns = 'id, created_by, name, description, city, state, archived_at, created_at, updated_at'
 const briefRestaurantColumns = 'id, name, cuisine, city, state, neighborhood'
 
 function one<T>(value: T | T[] | null | undefined): T | null {
@@ -163,6 +168,7 @@ function mapProfile(row: ProfileRow, email?: string): Profile {
     handle: row.handle,
     avatarColor: row.avatar_color,
     avatarUrl: row.avatar_url ?? null,
+    isAdmin: Boolean(row.is_admin),
     createdAt: row.created_at ?? new Date().toISOString(),
   }
 }
@@ -205,6 +211,7 @@ function mapGroup(row: GroupRow): FoodGroup {
     description: row.description ?? '',
     city: row.city ?? '',
     state: row.state ?? '',
+    archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     creator: mapPublic(one(row.creator)),
@@ -496,7 +503,7 @@ export const supabaseApi = {
         .order('created_at', { ascending: false }),
       client
         .from('groups')
-        .select(`id, created_by, name, description, city, state, created_at, updated_at, creator:profiles!groups_created_by_fkey (${profileEmbed})`)
+        .select(`${groupColumns}, creator:profiles!groups_created_by_fkey (${profileEmbed})`)
         .order('name', { ascending: true }),
       client
         .from('group_members')
@@ -545,7 +552,7 @@ export const supabaseApi = {
     if (id) {
       const { data, error } = await client
         .from('restaurants')
-        .update(cleanColumns(clean))
+        .update(cleanColumns(clean, true))
         .eq('id', id)
         .select(restaurantColumns)
         .maybeSingle()
@@ -555,7 +562,7 @@ export const supabaseApi = {
     }
     const { data, error } = await client
       .from('restaurants')
-      .insert({ ...cleanColumns(clean), created_by: me.id })
+      .insert({ ...cleanColumns(clean, false), created_by: me.id })
       .select(restaurantColumns)
       .single()
     if (error) throw new AppError(friendlyError(error))
@@ -720,7 +727,7 @@ export const supabaseApi = {
         city: clean.city,
         state: clean.state,
       })
-      .select('id, created_by, name, description, city, state, created_at, updated_at')
+      .select(groupColumns)
       .single()
     if (error) throw new AppError(friendlyError(error))
     return mapGroup(data as GroupRow)
@@ -795,6 +802,53 @@ export const supabaseApi = {
     if (!data || data.length === 0) throw new AppError('You are not in that group.')
   },
 
+  async archiveGroup(groupId) {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client
+      .from('groups')
+      .update({ archived_at: new Date().toISOString() })
+      .eq('id', groupId)
+      .select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('Only a group admin can archive or restore this group.')
+  },
+
+  async unarchiveGroup(groupId) {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.from('groups').update({ archived_at: null }).eq('id', groupId).select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('Only a group admin can archive or restore this group.')
+  },
+
+  async deleteGroup(groupId) {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.from('groups').delete().eq('id', groupId).select('id')
+    if (error) throw new AppError(friendlyError(error))
+    if (!data || data.length === 0) throw new AppError('Only a group admin can delete this group.')
+  },
+
+  async getAdminDashboard() {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.rpc('admin_get_dashboard_metrics')
+    if (error) throw new AppError(friendlyError(error))
+    return mapAdminDashboard(data)
+  },
+
+  async manageAdminGroup(groupId: string, action: AdminGroupAction, name?: string) {
+    const client = requireClient()
+    await currentUser()
+    const { error } = await client.rpc('admin_manage_group', {
+      p_group_id: groupId,
+      p_action: action,
+      p_name: name ?? null,
+    })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
   async sendGroupRecommendation(input) {
     const clean = validateGroupRecommendation(input)
     const client = requireClient()
@@ -811,12 +865,83 @@ export const supabaseApi = {
   },
 } satisfies AppApi
 
-function cleanColumns(input: { name: string; cuisine: string; city: string; state: string; notes: string }) {
-  return {
+function cleanColumns(
+  input: { name: string; cuisine: string; city: string; state: string; notes: string; latitude?: number | null; longitude?: number | null },
+  keepExistingCoords: boolean,
+) {
+  const columns: Record<string, string | number | null> = {
     name: input.name,
     cuisine: input.cuisine,
     city: input.city,
     state: input.state,
     notes: input.notes,
   }
+  if (!keepExistingCoords || input.latitude != null || input.longitude != null) {
+    columns.latitude = input.latitude ?? null
+    columns.longitude = input.longitude ?? null
+  }
+  return columns
+}
+
+function mapAdminDashboard(raw: unknown): AdminDashboard {
+  const data = (raw ?? {}) as Record<string, unknown>
+  const kpis = (data.kpis ?? {}) as Record<string, number>
+  return {
+    kpis: {
+      totalUsers: Number(kpis.total_users ?? 0),
+      activeLoggers: Number(kpis.active_loggers ?? 0),
+      totalRestaurants: Number(kpis.total_restaurants ?? 0),
+      totalDishes: Number(kpis.total_dishes ?? 0),
+      totalRecommendations: Number(kpis.total_recommendations ?? 0),
+      totalActiveGroups: Number(kpis.total_active_groups ?? 0),
+    },
+    topCities: asArray(data.top_cities).map((row) => ({
+      city: String(row.city ?? ''),
+      state: String(row.state ?? ''),
+      restaurantCount: Number(row.restaurant_count ?? 0),
+      dishCount: Number(row.dish_count ?? 0),
+    })),
+    topRestaurants: asArray(data.top_restaurants).map((row) => ({
+      id: String(row.id ?? ''),
+      name: String(row.name ?? ''),
+      city: String(row.city ?? ''),
+      state: String(row.state ?? ''),
+      lovedCount: Number(row.loved_count ?? 0),
+    })),
+    topDishes: asArray(data.top_dishes).map((row) => ({
+      dishName: String(row.dish_name ?? ''),
+      restaurantName: String(row.restaurant_name ?? ''),
+      restaurantId: String(row.restaurant_id ?? ''),
+      lovedCount: Number(row.loved_count ?? 0),
+    })),
+    recentSignups: asArray(data.recent_signups).map((row) => ({
+      id: String(row.id ?? ''),
+      displayName: String(row.display_name ?? ''),
+      handle: String(row.handle ?? ''),
+      createdAt: String(row.created_at ?? ''),
+    })),
+    groups: asArray(data.groups).map((row) => ({
+      id: String(row.id ?? ''),
+      name: String(row.name ?? ''),
+      city: String(row.city ?? ''),
+      state: String(row.state ?? ''),
+      createdAt: String(row.created_at ?? ''),
+      archivedAt: row.archived_at ? String(row.archived_at) : null,
+      createdBy: row.created_by ? String(row.created_by) : null,
+      creatorName: String(row.creator_name ?? 'Unknown'),
+      creatorHandle: String(row.creator_handle ?? ''),
+      memberCount: Number(row.member_count ?? 0),
+      pendingCount: Number(row.pending_count ?? 0),
+    })),
+    groupLimitUsers: asArray(data.group_limit_users).map((row) => ({
+      id: String(row.id ?? ''),
+      displayName: String(row.display_name ?? ''),
+      handle: String(row.handle ?? ''),
+      activeGroupCount: Number(row.active_group_count ?? 0),
+    })),
+  }
+}
+
+function asArray(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? (value as Record<string, unknown>[]) : []
 }
