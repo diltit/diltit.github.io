@@ -1,4 +1,4 @@
-import { CircleUser, House, Send, Users, UtensilsCrossed, X, type LucideIcon } from 'lucide-react'
+import { CircleUser, House, Send, Shield, Users, UtensilsCrossed, X, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -41,9 +41,16 @@ export function AppShell({ showNav, children }: { showNav: boolean; children: Re
               <span className="font-serif text-lg leading-none">Did I Like That?</span>
             </Link>
             {user ? (
-              <Link to="/profile" aria-label="Your profile" data-testid="header-avatar">
-                <Avatar name={user.displayName} color={user.avatarColor} src={user.avatarUrl} size="sm" />
-              </Link>
+              <div className="flex items-center gap-2">
+                {user.isAdmin ? (
+                  <Link to="/admin" className="rounded-full px-2 py-1 text-xs font-semibold text-ember" data-testid="mobile-admin-link">
+                    Admin
+                  </Link>
+                ) : null}
+                <Link to="/profile" aria-label="Your profile" data-testid="header-avatar">
+                  <Avatar name={user.displayName} color={user.avatarColor} src={user.avatarUrl} size="sm" />
+                </Link>
+              </div>
             ) : null}
           </header>
         ) : (
@@ -120,7 +127,9 @@ function Sidebar({ recs, friends }: { recs: number; friends: number }) {
         <SideLink to="/recommendations" label="Recs" icon={Send} count={recs} />
         <SideLink to="/friends" label="Friends" icon={Users} count={friends} />
         <SideLink to="/profile" label="You" icon={CircleUser} />
+        {user?.isAdmin ? <SideLink to="/admin" label="Admin" icon={Shield} /> : null}
       </nav>
+      <p className="mt-6 px-2 font-serif text-xs italic leading-relaxed text-clay">Never forget a great bite.</p>
       {user ? (
         <Link to="/profile" className="mt-auto flex items-center gap-3 rounded-2xl px-2 py-2 hover:bg-ink/5" data-testid="sidebar-avatar">
           <Avatar name={user.displayName} color={user.avatarColor} src={user.avatarUrl} />

@@ -23,6 +23,7 @@ export function RestaurantsPage() {
   const paramKey = params.toString()
   const [filters, setFilters] = useState<SearchState>(() => searchStateFromParams(params))
   const [adding, setAdding] = useState(false)
+  const [autoFind, setAutoFind] = useState(false)
   usePageTitle('Restaurants')
 
   useEffect(() => {
@@ -52,9 +53,29 @@ export function RestaurantsPage() {
           <h1 className="text-3xl sm:text-4xl">Restaurants</h1>
           <p className="mt-1 text-sm text-muted">Search a place or a dish while you’re still at the table.</p>
         </div>
-        <button type="button" className="btn-primary sm:shrink-0" onClick={() => setAdding(true)}>
-          Add restaurant
-        </button>
+        <div className="flex flex-wrap gap-2 sm:shrink-0">
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="restaurants-find-me"
+            onClick={() => {
+              setAutoFind(true)
+              setAdding(true)
+            }}
+          >
+            Find Me
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setAutoFind(false)
+              setAdding(true)
+            }}
+          >
+            Add restaurant
+          </button>
+        </div>
       </div>
 
       <label className="sr-only" htmlFor="place-search">
@@ -163,7 +184,14 @@ export function RestaurantsPage() {
           title="No places yet."
           body="Add the first spot you want to remember. A name is enough — cuisine and city can wait."
           action={
-            <button type="button" className="btn-primary" onClick={() => setAdding(true)}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                setAutoFind(false)
+                setAdding(true)
+              }}
+            >
               Add restaurant
             </button>
           }
@@ -211,8 +239,22 @@ export function RestaurantsPage() {
       ) : null}
 
       {adding ? (
-        <Modal title="Add a restaurant" onClose={() => setAdding(false)}>
-          <RestaurantForm restaurants={data.restaurants} onCancel={() => setAdding(false)} onSubmit={onCreate} />
+        <Modal
+          title="Add a restaurant"
+          onClose={() => {
+            setAdding(false)
+            setAutoFind(false)
+          }}
+        >
+          <RestaurantForm
+            restaurants={data.restaurants}
+            autoFind={autoFind}
+            onCancel={() => {
+              setAdding(false)
+              setAutoFind(false)
+            }}
+            onSubmit={onCreate}
+          />
         </Modal>
       ) : null}
     </div>

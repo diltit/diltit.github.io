@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
 import { ConfirmModal } from '../components/Modal'
 import { Field, FormError } from '../components/ui'
@@ -166,6 +166,12 @@ export function ProfilePage() {
         </button>
       </form>
       {demoMode ? <p className="text-sm text-muted">Demo Mode keeps this profile and photo in this browser only.</p> : null}
+      {user.isAdmin ? (
+        <Link to="/admin" className="btn-secondary inline-flex" data-testid="profile-admin-link">
+          Open admin dashboard
+        </Link>
+      ) : null}
+      <p className="font-serif text-sm italic text-clay">Never forget a great bite.</p>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

@@ -32,6 +32,7 @@ export function HomePage() {
         <p className="text-sm font-medium text-muted">{formatLongDate()}</p>
         <h1 className="mt-1">Hey, {firstName(user.displayName)}.</h1>
         <p className="mt-2 max-w-md text-muted">What do you want to remember from the table?</p>
+        <p className="mt-1 font-serif text-sm italic text-clay">Never forget a great bite.</p>
         <form
           className="mt-5 flex gap-2"
           onSubmit={(event) => {

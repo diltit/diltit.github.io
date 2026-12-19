@@ -17,9 +17,16 @@ export function friendlyError(error: { message?: string; code?: string }): strin
     if (/want_to_try/i.test(message)) return 'That dish is already on your Want to Try list.'
     if (/friendship/i.test(message)) return 'There’s already a friend request between you.'
     if (/group_members/i.test(message)) return 'You’re already connected to that group.'
+    if (/groups_active_name_normalized/i.test(message) || /groups/i.test(message)) {
+      return 'A group with that name already exists. Request to join it instead of creating another.'
+    }
     return 'That’s already saved.'
   }
   if (/at least one admin/i.test(message)) return 'A group needs at least one admin. Promote someone else first.'
+  if (/at most 5 active groups/i.test(message)) return 'You can keep at most 5 active groups. Archive one before creating another.'
+  if (/Admin access cannot be changed/i.test(message)) return 'Admin access cannot be changed from the app.'
+  if (/Only a site admin/i.test(message)) return 'Only a site admin can do that.'
+  if (/Only a group admin can archive/i.test(message)) return 'Only a group admin can archive or restore this group.'
   if (/invalid login/i.test(message)) return 'That email and password didn’t match.'
   if (/email not confirmed/i.test(message)) return 'Confirm your email first, then sign in. The link is in your inbox.'
   if (/already registered/i.test(message)) return 'An account with that email already exists. Try signing in.'

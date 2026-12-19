@@ -29,6 +29,7 @@ export function AuthPage() {
       <div className="flex flex-col items-start">
         <Mark className="h-28 w-28" alt="Did I Like That?" />
         <p className="mt-3 font-serif text-lg text-ink">Did I Like That?</p>
+        <p className="mt-1 font-serif text-sm italic text-clay">Never forget a great bite.</p>
       </div>
       <h1 className="mt-5 text-4xl sm:text-5xl">Remember the dish, not just the place.</h1>
       <p className="mt-3 text-muted">A pocket notebook for the meals worth repeating — and the ones to skip next time.</p>

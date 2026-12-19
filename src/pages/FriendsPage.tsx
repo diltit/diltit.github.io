@@ -10,6 +10,7 @@ import { US_STATES } from '../lib/constants'
 import { demoMode } from '../lib/config'
 import { messageFrom } from '../lib/errors'
 import { formatCityState, normalizeHandle } from '../lib/format'
+import { GROUP_CREATION_LIMIT, activeGroupsCreatedBy, isActiveGroup, similarGroups } from '../lib/groups'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { GroupInput } from '../types'
 
@@ -251,7 +252,12 @@ function GroupsPanel() {
   const [saving, setSaving] = useState(false)
 
   const needle = query.trim().toLowerCase()
+  const createdCount = user ? activeGroupsCreatedBy(data.groups, user.id).length : 0
+  const remaining = Math.max(0, GROUP_CREATION_LIMIT - createdCount)
+  const atLimit = Boolean(user && !user.isAdmin && remaining === 0)
+  const matches = similarGroups(name, data.groups)
   const groups = data.groups.filter((group) => {
+    if (!isActiveGroup(group)) return false
     if (!needle) return true
     return `${group.name} ${group.description} ${formatCityState(group.city, group.state)} ${group.city} ${group.state}`
       .toLowerCase()
@@ -288,10 +294,17 @@ function GroupsPanel() {
           placeholder="Search groups, cities, states…"
           onChange={(event) => setQuery(event.target.value)}
         />
-        <button type="button" className="btn-primary shrink-0" onClick={() => setCreating(true)}>
+        <button type="button" className="btn-primary shrink-0" data-testid="create-group" onClick={() => setCreating(true)} disabled={atLimit}>
           Create a group
         </button>
       </div>
+      {user && !user.isAdmin ? (
+        <p className="text-sm text-muted" data-testid="group-cap">
+          {atLimit
+            ? 'You already have 5 active groups. Archive one before creating another.'
+            : `${remaining} of ${GROUP_CREATION_LIMIT} group${remaining === 1 ? '' : 's'} left to create.`}
+        </p>
+      ) : null}
       {groups.length === 0 ? (
         <EmptyState title="No groups match." body="Create one, or search for a city your friends already gather around." />
       ) : (
@@ -318,8 +331,51 @@ function GroupsPanel() {
           <form className="sheet-form" noValidate onSubmit={(event) => void onCreate(event)}>
             <div className="sheet-body">
               <Field label="Name">
-                <input className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required autoFocus placeholder="Sunday Supper Club" />
+                <input
+                  className="field"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  maxLength={60}
+                  required
+                  autoFocus
+                  placeholder="Sunday Supper Club"
+                  data-testid="group-name"
+                />
               </Field>
+              {matches.length > 0 ? (
+                <div className="space-y-2 rounded-2xl bg-goldSoft px-3 py-3" data-testid="similar-groups">
+                  <p className="text-sm font-semibold">Similar existing groups</p>
+                  {matches.map((group) => {
+                    const membership = data.groupMembers.find((member) => member.groupId === group.id && member.userId === user?.id)
+                    return (
+                      <div key={group.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <Link to={`/friends/groups/${group.id}`} className="font-medium text-ember">
+                          {group.name}
+                        </Link>
+                        {!membership || membership.status === 'declined' ? (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            data-testid="similar-request-join"
+                            onClick={() => {
+                              void data
+                                .requestToJoin(group.id)
+                                .then(() => toast('Request sent'))
+                                .catch((caught: unknown) => setError(messageFrom(caught)))
+                            }}
+                          >
+                            Request to Join
+                          </button>
+                        ) : (
+                          <span className="text-xs font-semibold text-muted">
+                            {membership.status === 'approved' ? 'Already a member' : 'Request pending'}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
               <Field label="Description">
                 <textarea className="field min-h-24 resize-y" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={280} placeholder="Who it’s for, and what you argue about." />
               </Field>
@@ -344,7 +400,7 @@ function GroupsPanel() {
               <button type="button" className="btn-secondary" onClick={() => setCreating(false)}>
                 Cancel
               </button>
-              <button type="submit" className="btn-primary" disabled={saving}>
+              <button type="submit" className="btn-primary" disabled={saving || atLimit}>
                 {saving ? 'Creating…' : 'Create group'}
               </button>
             </div>

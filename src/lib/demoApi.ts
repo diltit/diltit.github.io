@@ -1,12 +1,13 @@
-import type { AppApi, DishEntry, FoodGroup, Friendship, GroupMember, GroupRecommendation, Profile, PublicProfile, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
+import type { AdminDashboard, AppApi, DishEntry, FoodGroup, Friendship, GroupMember, GroupRecommendation, Profile, PublicProfile, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
 import { colorFromHandle } from './constants'
 import { AppError } from './errors'
 import { sameDishName } from './format'
 import { blobToDataUrl } from './avatarImage'
+import { GROUP_CREATION_LIMIT, isActiveGroup, normalizeGroupName } from './groups'
 import { createSeed, type DemoState, type DemoUser } from './sampleData'
 import { validateDish, validateGroup, validateGroupRecommendation, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
 
-export const DEMO_STORAGE_KEY = 'diltit.demo.v3'
+export const DEMO_STORAGE_KEY = 'diltit.demo.v4'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -18,7 +19,7 @@ function load(): DemoState {
     if (!raw) return persist(createSeed())
     const parsed: unknown = JSON.parse(raw)
     if (!isState(parsed)) return persist(createSeed())
-    return parsed
+    return migrateState(parsed)
   } catch {
     return persist(createSeed())
   }
@@ -27,6 +28,23 @@ function load(): DemoState {
 function persist(state: DemoState): DemoState {
   localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state))
   return state
+}
+
+function migrateState(state: DemoState): DemoState {
+  let changed = false
+  for (const user of state.users) {
+    if (typeof user.isAdmin !== 'boolean') {
+      user.isAdmin = user.id === '11111111-1111-4111-8111-111111111111'
+      changed = true
+    }
+  }
+  for (const group of state.groups) {
+    if (group.archivedAt === undefined) {
+      group.archivedAt = null
+      changed = true
+    }
+  }
+  return changed ? persist(state) : state
 }
 
 function isState(value: unknown): value is DemoState {
@@ -59,6 +77,7 @@ function toProfile(user: DemoUser): Profile {
     handle: user.handle,
     avatarColor: user.avatarColor,
     avatarUrl: user.avatarUrl ?? null,
+    isAdmin: Boolean(user.isAdmin),
     createdAt: user.createdAt,
   }
 }
@@ -84,10 +103,34 @@ function areFriends(state: DemoState, a: string, b: string): boolean {
 
 function sharesGroup(state: DemoState, a: string, b: string): boolean {
   if (a === b) return false
+  const activeIds = new Set(state.groups.filter((group) => isActiveGroup(group)).map((group) => group.id))
   const mine = new Set(
-    state.groupMembers.filter((member) => member.userId === a && member.status === 'approved').map((member) => member.groupId),
+    state.groupMembers
+      .filter((member) => member.userId === a && member.status === 'approved' && activeIds.has(member.groupId))
+      .map((member) => member.groupId),
   )
   return state.groupMembers.some((member) => member.userId === b && member.status === 'approved' && mine.has(member.groupId))
+}
+
+function requireAdmin(state: DemoState): DemoUser {
+  const user = requireUser(state)
+  if (!user.isAdmin) throw new AppError('Only a site admin can do that.')
+  return user
+}
+
+function canSeeGroup(state: DemoState, user: DemoUser, group: FoodGroup): boolean {
+  if (isActiveGroup(group) || user.isAdmin || group.createdBy === user.id) return true
+  return state.groupMembers.some((member) => member.groupId === group.id && member.userId === user.id && member.status === 'approved')
+}
+
+function activeCreatedCount(state: DemoState, userId: string): number {
+  return state.groups.filter((group) => group.createdBy === userId && isActiveGroup(group)).length
+}
+
+function assertUniqueActiveName(state: DemoState, name: string, ignoreId?: string) {
+  const normalized = normalizeGroupName(name)
+  const clash = state.groups.find((group) => group.id !== ignoreId && isActiveGroup(group) && normalizeGroupName(group.name) === normalized)
+  if (clash) throw new AppError('A group with that name already exists. Request to join it instead of creating another.')
 }
 
 function isApprovedMember(state: DemoState, groupId: string, userId: string): boolean {
@@ -153,9 +196,12 @@ function buildSnapshot(state: DemoState, userId: string): Snapshot {
     }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
+  const viewer = state.users.find((user) => user.id === userId)
   const groups = state.groups
+    .filter((group) => (viewer ? canSeeGroup(state, viewer, group) : isActiveGroup(group)))
     .map((group) => ({
       ...group,
+      archivedAt: group.archivedAt ?? null,
       creator: group.createdBy ? publicOf(users, group.createdBy) : undefined,
     }))
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -236,6 +282,7 @@ export const demoApi = {
       handle: clean.handle,
       avatarColor: colorFromHandle(clean.handle),
       avatarUrl: null,
+      isAdmin: false,
       createdAt: nowIso(),
     }
     state.users.push(user)
@@ -303,6 +350,8 @@ export const demoApi = {
       existing.city = clean.city
       existing.state = clean.state
       existing.notes = clean.notes
+      existing.latitude = clean.latitude ?? existing.latitude
+      existing.longitude = clean.longitude ?? existing.longitude
       existing.updatedAt = stamp
       persist(state)
       return { ...existing }
@@ -310,10 +359,14 @@ export const demoApi = {
     const restaurant: Restaurant = {
       id: crypto.randomUUID(),
       createdBy: user.id,
-      ...clean,
+      name: clean.name,
+      cuisine: clean.cuisine,
+      city: clean.city,
+      state: clean.state,
+      notes: clean.notes,
       neighborhood: '',
-      latitude: null,
-      longitude: null,
+      latitude: clean.latitude ?? null,
+      longitude: clean.longitude ?? null,
       createdAt: stamp,
       updatedAt: stamp,
     }
@@ -518,11 +571,16 @@ export const demoApi = {
     const clean = validateGroup(input)
     const state = load()
     const user = requireUser(state)
+    assertUniqueActiveName(state, clean.name)
+    if (!user.isAdmin && activeCreatedCount(state, user.id) >= GROUP_CREATION_LIMIT) {
+      throw new AppError('You can keep at most 5 active groups. Archive one before creating another.')
+    }
     const stamp = nowIso()
     const group: FoodGroup = {
       id: crypto.randomUUID(),
       createdBy: user.id,
       ...clean,
+      archivedAt: null,
       createdAt: stamp,
       updatedAt: stamp,
     }
@@ -544,7 +602,9 @@ export const demoApi = {
   async requestToJoin(groupId) {
     const state = load()
     const user = requireUser(state)
-    if (!state.groups.some((group) => group.id === groupId)) throw new AppError('That group is gone.')
+    const group = state.groups.find((item) => item.id === groupId)
+    if (!group) throw new AppError('That group is gone.')
+    if (!isActiveGroup(group)) throw new AppError('That group is archived.')
     const existing = state.groupMembers.find((member) => member.groupId === groupId && member.userId === user.id)
     if (existing?.status === 'approved') throw new AppError('You’re already in this group.')
     if (existing?.status === 'pending') throw new AppError('You already asked to join.')
@@ -644,10 +704,198 @@ export const demoApi = {
     persist(state)
   },
 
+  async archiveGroup(groupId) {
+    const state = load()
+    const user = requireUser(state)
+    const group = state.groups.find((item) => item.id === groupId)
+    if (!group) throw new AppError('That group is gone.')
+    if (!user.isAdmin && !isGroupAdmin(state, groupId, user.id)) {
+      throw new AppError('Only a group admin can archive or restore this group.')
+    }
+    group.archivedAt = group.archivedAt ?? nowIso()
+    group.updatedAt = nowIso()
+    persist(state)
+  },
+
+  async unarchiveGroup(groupId) {
+    const state = load()
+    const user = requireUser(state)
+    const group = state.groups.find((item) => item.id === groupId)
+    if (!group) throw new AppError('That group is gone.')
+    if (!user.isAdmin && !isGroupAdmin(state, groupId, user.id)) {
+      throw new AppError('Only a group admin can archive or restore this group.')
+    }
+    assertUniqueActiveName(state, group.name, group.id)
+    if (group.createdBy && !user.isAdmin && !state.users.find((item) => item.id === group.createdBy)?.isAdmin) {
+      if (activeCreatedCount(state, group.createdBy) >= GROUP_CREATION_LIMIT) {
+        throw new AppError('You can keep at most 5 active groups. Archive one before creating another.')
+      }
+    }
+    group.archivedAt = null
+    group.updatedAt = nowIso()
+    persist(state)
+  },
+
+  async deleteGroup(groupId) {
+    const state = load()
+    const user = requireUser(state)
+    const group = state.groups.find((item) => item.id === groupId)
+    if (!group) return
+    if (!user.isAdmin && !isGroupAdmin(state, groupId, user.id)) {
+      throw new AppError('Only a group admin can delete this group.')
+    }
+    state.groups = state.groups.filter((item) => item.id !== groupId)
+    state.groupMembers = state.groupMembers.filter((item) => item.groupId !== groupId)
+    state.groupRecommendations = state.groupRecommendations.filter((item) => item.groupId !== groupId)
+    persist(state)
+  },
+
+  async getAdminDashboard() {
+    const state = load()
+    requireAdmin(state)
+    return buildAdminDashboard(state)
+  },
+
+  async manageAdminGroup(groupId, action, name) {
+    const state = load()
+    requireAdmin(state)
+    const group = state.groups.find((item) => item.id === groupId)
+    if (!group) throw new AppError('That group is gone.')
+    if (action === 'rename') {
+      const clean = (name ?? '').trim()
+      if (!clean) throw new AppError('Add a group name.')
+      if (clean.length > 60) throw new AppError('Keep the group name under 60 characters.')
+      if (isActiveGroup(group)) assertUniqueActiveName(state, clean, group.id)
+      group.name = clean
+      group.updatedAt = nowIso()
+      persist(state)
+      return
+    }
+    if (action === 'archive') {
+      group.archivedAt = group.archivedAt ?? nowIso()
+      group.updatedAt = nowIso()
+      persist(state)
+      return
+    }
+    if (action === 'unarchive') {
+      assertUniqueActiveName(state, group.name, group.id)
+      group.archivedAt = null
+      group.updatedAt = nowIso()
+      persist(state)
+      return
+    }
+    if (action === 'delete') {
+      state.groups = state.groups.filter((item) => item.id !== groupId)
+      state.groupMembers = state.groupMembers.filter((item) => item.groupId !== groupId)
+      state.groupRecommendations = state.groupRecommendations.filter((item) => item.groupId !== groupId)
+      persist(state)
+      return
+    }
+    throw new AppError('Pick rename, archive, unarchive, or delete.')
+  },
+
   async resetDemo() {
     persist(createSeed())
   },
 } satisfies AppApi
+
+function buildAdminDashboard(state: DemoState): AdminDashboard {
+  const users = new Map(state.users.map((user) => [user.id, user]))
+  const restaurants = new Map(state.restaurants.map((restaurant) => [restaurant.id, restaurant]))
+  const loved = state.dishes.filter((dish) => dish.verdict === 'loved')
+
+  const cityMap = new Map<string, { city: string; state: string; restaurantCount: number; dishCount: number }>()
+  for (const restaurant of state.restaurants) {
+    if (!restaurant.city.trim()) continue
+    const key = `${restaurant.city.trim().toLowerCase()}|${restaurant.state.trim().toLowerCase()}`
+    const current = cityMap.get(key) ?? { city: restaurant.city, state: restaurant.state, restaurantCount: 0, dishCount: 0 }
+    current.restaurantCount += 1
+    cityMap.set(key, current)
+  }
+  for (const dish of state.dishes) {
+    const restaurant = restaurants.get(dish.restaurantId)
+    if (!restaurant?.city.trim()) continue
+    const key = `${restaurant.city.trim().toLowerCase()}|${restaurant.state.trim().toLowerCase()}`
+    const current = cityMap.get(key)
+    if (current) current.dishCount += 1
+  }
+
+  const restaurantLoved = new Map<string, number>()
+  const dishLoved = new Map<string, { dishName: string; restaurantName: string; restaurantId: string; lovedCount: number }>()
+  for (const dish of loved) {
+    restaurantLoved.set(dish.restaurantId, (restaurantLoved.get(dish.restaurantId) ?? 0) + 1)
+    const restaurant = restaurants.get(dish.restaurantId)
+    const key = `${dish.dishName.trim().toLowerCase()}|${dish.restaurantId}`
+    const current = dishLoved.get(key) ?? {
+      dishName: dish.dishName,
+      restaurantName: restaurant?.name ?? 'Restaurant',
+      restaurantId: dish.restaurantId,
+      lovedCount: 0,
+    }
+    current.lovedCount += 1
+    dishLoved.set(key, current)
+  }
+
+  const groupLimitUsers = state.users
+    .filter((user) => !user.isAdmin)
+    .map((user) => ({
+      id: user.id,
+      displayName: user.displayName,
+      handle: user.handle,
+      activeGroupCount: activeCreatedCount(state, user.id),
+    }))
+    .filter((user) => user.activeGroupCount >= 4)
+    .sort((a, b) => b.activeGroupCount - a.activeGroupCount || a.displayName.localeCompare(b.displayName))
+
+  return {
+    kpis: {
+      totalUsers: state.users.length,
+      activeLoggers: new Set(state.dishes.map((dish) => dish.userId)).size,
+      totalRestaurants: state.restaurants.length,
+      totalDishes: state.dishes.length,
+      totalRecommendations: state.recommendations.length + state.groupRecommendations.length,
+      totalActiveGroups: state.groups.filter((group) => isActiveGroup(group)).length,
+    },
+    topCities: [...cityMap.values()].sort((a, b) => b.restaurantCount - a.restaurantCount || b.dishCount - a.dishCount).slice(0, 8),
+    topRestaurants: [...restaurantLoved.entries()]
+      .map(([id, lovedCount]) => {
+        const restaurant = restaurants.get(id)
+        return {
+          id,
+          name: restaurant?.name ?? 'Restaurant',
+          city: restaurant?.city ?? '',
+          state: restaurant?.state ?? '',
+          lovedCount,
+        }
+      })
+      .sort((a, b) => b.lovedCount - a.lovedCount || a.name.localeCompare(b.name))
+      .slice(0, 8),
+    topDishes: [...dishLoved.values()].sort((a, b) => b.lovedCount - a.lovedCount || a.dishName.localeCompare(b.dishName)).slice(0, 8),
+    recentSignups: [...state.users]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 8)
+      .map((user) => ({ id: user.id, displayName: user.displayName, handle: user.handle, createdAt: user.createdAt })),
+    groups: [...state.groups]
+      .sort((a, b) => Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)) || b.createdAt.localeCompare(a.createdAt))
+      .map((group) => {
+        const creator = group.createdBy ? users.get(group.createdBy) : undefined
+        return {
+          id: group.id,
+          name: group.name,
+          city: group.city,
+          state: group.state,
+          createdAt: group.createdAt,
+          archivedAt: group.archivedAt ?? null,
+          createdBy: group.createdBy,
+          creatorName: creator?.displayName ?? 'Unknown',
+          creatorHandle: creator?.handle ?? '',
+          memberCount: state.groupMembers.filter((member) => member.groupId === group.id && member.status === 'approved').length,
+          pendingCount: state.groupMembers.filter((member) => member.groupId === group.id && member.status === 'pending').length,
+        }
+      }),
+    groupLimitUsers,
+  }
+}
 
 function assertKeepsAdmin(state: DemoState, member: GroupMember) {
   if (member.role !== 'admin' || member.status !== 'approved') return

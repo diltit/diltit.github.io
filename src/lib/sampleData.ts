@@ -10,6 +10,7 @@ export interface DemoUser {
   handle: string
   avatarColor: string
   avatarUrl: string | null
+  isAdmin: boolean
   createdAt: string
 }
 
@@ -70,7 +71,7 @@ export const DEMO_EDDIE_ID = EDDIE
 
 export function createSeed(): DemoState {
   const users: DemoUser[] = [
-    user(EDDIE, 'eddie@demo.local', 'Eddie', 'eddie', '#9E3F22', 40),
+    user(EDDIE, 'eddie@demo.local', 'Eddie', 'eddie', '#9E3F22', 40, null, true),
     user(MAYA, 'maya@demo.local', 'Maya Chen', 'maya', '#2C5A38', 50, demoAvatarDataUrl('MC', '#2C5A38', '#E5F0E6')),
     user(JORDAN, 'jordan@demo.local', 'Jordan Hale', 'jordan', '#2C4564', 48, demoAvatarDataUrl('JH', '#2C4564', '#F6F0E6')),
     user(SAM, 'sam@demo.local', 'Sam Okonkwo', 'sam', '#A85A12', 36),
@@ -172,6 +173,10 @@ export function createSeed(): DemoState {
     foodGroup(SUPPER, EDDIE, 'Sunday Supper Club', 'A standing table for people who text the group chat before they book.', 'San Francisco', 'CA', 21),
     foodGroup(AUSTIN, MAYA, 'Austin Weekenders', 'Planning the next trip. Brisket first, arguments about tortillas second.', 'Austin', 'TX', 14),
     foodGroup(NOODLE, JORDAN, 'Noodle Night', 'Weeknight bowls, no reservations, strong opinions about broth.', 'San Francisco', 'CA', 10),
+    { ...foodGroup('ffffffff-ffff-4fff-8fff-fffffffffff4', SAM, 'Old Taco Club', 'A duplicate-looking group that was archived after the real one took off.', 'Austin', 'TX', 60), archivedAt: daysAgoTimestamp(8) },
+    foodGroup('ffffffff-ffff-4fff-8fff-fffffffffff5', MAYA, 'Maya Pasta Club', 'Weeknight pasta, no speeches.', 'San Francisco', 'CA', 9),
+    foodGroup('ffffffff-ffff-4fff-8fff-fffffffffff6', MAYA, 'Maya Dumpling Club', 'Soup dumplings first.', 'San Francisco', 'CA', 8),
+    foodGroup('ffffffff-ffff-4fff-8fff-fffffffffff7', MAYA, 'Maya Taco Club', 'Al pastor arguments welcome.', 'Austin', 'TX', 7),
   ]
 
   const groupMembers: GroupMember[] = [
@@ -183,6 +188,10 @@ export function createSeed(): DemoState {
     member('99999999-9999-4999-8999-999999999906', AUSTIN, SAM, 'member', 'approved', 11),
     member('99999999-9999-4999-8999-999999999907', NOODLE, JORDAN, 'admin', 'approved', 10),
     member('99999999-9999-4999-8999-999999999908', NOODLE, EDDIE, 'member', 'approved', 9),
+    member('99999999-9999-4999-8999-999999999909', 'ffffffff-ffff-4fff-8fff-fffffffffff4', SAM, 'admin', 'approved', 60),
+    member('99999999-9999-4999-8999-999999999910', 'ffffffff-ffff-4fff-8fff-fffffffffff5', MAYA, 'admin', 'approved', 9),
+    member('99999999-9999-4999-8999-999999999911', 'ffffffff-ffff-4fff-8fff-fffffffffff6', MAYA, 'admin', 'approved', 8),
+    member('99999999-9999-4999-8999-999999999912', 'ffffffff-ffff-4fff-8fff-fffffffffff7', MAYA, 'admin', 'approved', 7),
   ]
 
   const groupRecommendations: GroupRecommendation[] = [
@@ -214,6 +223,7 @@ function user(
   avatarColor: string,
   daysAgo: number,
   avatarUrl: string | null = null,
+  isAdmin = false,
 ): DemoUser {
   return {
     id,
@@ -223,6 +233,7 @@ function user(
     handle,
     avatarColor,
     avatarUrl,
+    isAdmin,
     createdAt: daysAgoTimestamp(daysAgo),
   }
 }
@@ -273,6 +284,7 @@ function foodGroup(
     description,
     city,
     state,
+    archivedAt: null,
     createdAt: daysAgoTimestamp(daysAgo),
     updatedAt: daysAgoTimestamp(daysAgo),
   }

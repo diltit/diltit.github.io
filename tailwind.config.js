@@ -4,13 +4,13 @@ export default {
   theme: {
     extend: {
       colors: {
-        paper: '#F6F0E6',
-        cream: '#FFFBF5',
-        ink: '#2B2218',
+        paper: '#FAF6F0',
+        cream: '#FFFCF8',
+        ink: '#2B2118',
         muted: '#6B5B4C',
         line: '#E4D5C4',
-        ember: '#9E3F22',
-        emberDark: '#862F18',
+        ember: '#C84B31',
+        emberDark: '#A33B26',
         emberSoft: '#F8E8E1',
         sage: '#2C5A38',
         sageSoft: '#E5F0E6',

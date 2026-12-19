@@ -10,6 +10,12 @@
 
   body {
     @apply bg-paper font-sans text-base text-ink antialiased;
+    background-color: #faf6f0;
+    background-image:
+      radial-gradient(1200px 520px at 12% -10%, rgba(200, 75, 49, 0.08), transparent 58%),
+      radial-gradient(900px 480px at 100% 0%, rgba(43, 33, 24, 0.05), transparent 52%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.035'/%3E%3C/svg%3E");
+    background-attachment: fixed;
   }
 
   h1,
@@ -110,7 +116,7 @@ dialog.modal::backdrop {
 }
 
 :focus-visible {
-  outline: 2px solid #9e3f22;
+  outline: 2px solid #c84b31;
   outline-offset: 2px;
 }
 

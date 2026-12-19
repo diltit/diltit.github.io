@@ -26,13 +26,28 @@ function cleanState(value: string): string {
 }
 
 export function validateRestaurant(input: RestaurantInput): RestaurantInput {
+  const latitude = cleanCoord(input.latitude, 'latitude', -90, 90)
+  const longitude = cleanCoord(input.longitude, 'longitude', -180, 180)
+  if ((latitude === null) !== (longitude === null)) {
+    throw new AppError('Save both a latitude and a longitude, or leave both blank.')
+  }
   return {
     name: requireText(input.name, 'restaurant name', 80),
     cuisine: optionalText(input.cuisine, 'cuisine', 40),
     city: optionalText(input.city, 'city', 80),
     state: cleanState(input.state),
     notes: optionalText(input.notes, 'notes', 500),
+    latitude,
+    longitude,
   }
+}
+
+function cleanCoord(value: number | null | undefined, label: string, min: number, max: number): number | null {
+  if (value === null || value === undefined) return null
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new AppError(`That ${label} is out of range.`)
+  }
+  return value
 }
 
 export function validateGroup(input: GroupInput): GroupInput {
