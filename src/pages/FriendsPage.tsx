@@ -298,11 +298,13 @@ function GroupsPanel() {
           Create a group
         </button>
       </div>
-      {user && !user.isAdmin ? (
+      {user ? (
         <p className="text-sm text-muted" data-testid="group-cap">
-          {atLimit
-            ? 'You already have 5 active groups. Archive one before creating another.'
-            : `${remaining} of ${GROUP_CREATION_LIMIT} group${remaining === 1 ? '' : 's'} left to create.`}
+          {user.isAdmin
+            ? 'Site admins can create more than 5 active groups.'
+            : atLimit
+              ? 'You already have 5 active groups. Archive one before creating another.'
+              : `${remaining} of ${GROUP_CREATION_LIMIT} groups left to create.`}
         </p>
       ) : null}
       {groups.length === 0 ? (
