@@ -23,6 +23,16 @@ export interface NearbySearchResult {
 }
 
 const SEARCH_RADIUS_METERS = 800
+const RESULT_LIMIT = 20
+const PHOTON_TIMEOUT_MS = 8000
+const OVERPASS_TIMEOUT_MS = 4000
+const PHOTON_OSM_TAGS = [
+  'amenity:restaurant',
+  'amenity:cafe',
+  'amenity:fast_food',
+  'amenity:bar',
+  'amenity:pub',
+]
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
@@ -38,6 +48,20 @@ const DEMO_SPOTS: Array<Omit<NearbySpot, 'distanceMeters'>> = [
   { id: 'demo-franklin', name: 'Franklin Barbecue', cuisine: 'Texas BBQ', city: 'Austin', state: 'TX', latitude: 30.2701, longitude: -97.7313 },
   { id: 'demo-veracruz', name: 'Veracruz All Natural', cuisine: 'Mexican', city: 'Austin', state: 'TX', latitude: 30.2634, longitude: -97.7275 },
 ]
+
+class NearbyTimeoutError extends Error {
+  constructor() {
+    super('Nearby lookup timed out.')
+    this.name = 'NearbyTimeoutError'
+  }
+}
+
+class NearbyLookupError extends Error {
+  constructor() {
+    super('Nearby lookup failed.')
+    this.name = 'NearbyLookupError'
+  }
+}
 
 export function formatDistance(meters: number): string {
   if (meters < 305) return `${Math.max(1, Math.round(meters * 3.28084))} ft away`
@@ -60,26 +84,34 @@ export async function findNearbyRestaurants(): Promise<NearbySearchResult> {
   const position = await readPosition()
   const latitude = position.coords.latitude
   const longitude = position.coords.longitude
-  const [place, spots] = await Promise.all([
-    reversePlace(latitude, longitude),
-    queryOverpass(latitude, longitude),
-  ])
-  const withPlace = spots
-    .map((spot) => ({
-      ...spot,
-      city: spot.city || place.city,
-      state: spot.state || place.state,
-    }))
-    .sort((a, b) => a.distanceMeters - b.distanceMeters)
-  if (withPlace.length === 0) {
-    throw new AppError('No restaurants turned up nearby. Try typing the name instead.')
-  }
-  return {
-    spots: withPlace,
-    city: place.city,
-    state: place.state,
-    source: 'geolocation',
-    note: place.city || place.state ? `Near ${formatCityState(place.city, place.state)}.` : null,
+  try {
+    const [place, spots] = await Promise.all([
+      reversePlace(latitude, longitude),
+      queryNearbySpots(latitude, longitude),
+    ])
+    const withPlace = spots
+      .map((spot) => ({
+        ...spot,
+        city: spot.city || place.city,
+        state: spot.state || place.state,
+      }))
+      .sort((a, b) => a.distanceMeters - b.distanceMeters)
+    if (withPlace.length === 0) {
+      throw new AppError('No restaurants turned up nearby. Try typing the name instead.')
+    }
+    return {
+      spots: withPlace,
+      city: place.city,
+      state: place.state,
+      source: 'geolocation',
+      note: place.city || place.state ? `Near ${formatCityState(place.city, place.state)}.` : null,
+    }
+  } catch (caught) {
+    if (caught instanceof AppError) throw caught
+    if (caught instanceof NearbyTimeoutError) {
+      throw new AppError('Nearby search timed out. Type the restaurant instead.')
+    }
+    throw new AppError('Nearby restaurants could not be loaded. Type the restaurant name instead.')
   }
 }
 
@@ -175,9 +207,41 @@ async function reversePlace(latitude: number, longitude: number): Promise<{ city
   }
 }
 
+async function queryNearbySpots(latitude: number, longitude: number): Promise<NearbySpot[]> {
+  let photonTimedOut = false
+  let photonFailed = false
+  try {
+    const photonSpots = await queryPhoton(latitude, longitude)
+    if (photonSpots.length > 0) return photonSpots
+  } catch (caught) {
+    photonFailed = true
+    photonTimedOut = caught instanceof NearbyTimeoutError
+  }
+
+  try {
+    return await queryOverpass(latitude, longitude)
+  } catch (caught) {
+    const overpassTimedOut = caught instanceof NearbyTimeoutError
+    if (overpassTimedOut && (!photonFailed || photonTimedOut)) {
+      throw new NearbyTimeoutError()
+    }
+    throw new NearbyLookupError()
+  }
+}
+
+async function queryPhoton(latitude: number, longitude: number): Promise<NearbySpot[]> {
+  const url = new URL('https://photon.komoot.io/reverse')
+  url.searchParams.set('lat', String(latitude))
+  url.searchParams.set('lon', String(longitude))
+  url.searchParams.set('limit', '50')
+  for (const tag of PHOTON_OSM_TAGS) url.searchParams.append('osm_tag', tag)
+  const payload = await fetchJson(url, { headers: { Accept: 'application/json' } }, PHOTON_TIMEOUT_MS)
+  return parsePhoton(payload, latitude, longitude)
+}
+
 async function queryOverpass(latitude: number, longitude: number): Promise<NearbySpot[]> {
   const query = `
-    [out:json][timeout:12];
+    [out:json][timeout:8];
     (
       node["amenity"~"^(restaurant|cafe|bar|fast_food|pub)$"](around:${SEARCH_RADIUS_METERS},${latitude},${longitude});
       way["amenity"~"^(restaurant|cafe|bar|fast_food|pub)$"](around:${SEARCH_RADIUS_METERS},${latitude},${longitude});
@@ -185,35 +249,122 @@ async function queryOverpass(latitude: number, longitude: number): Promise<Nearb
     out center tags;
   `
   let lastError: unknown
+  let timedOut = true
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
       const payload = await postOverpass(endpoint, query)
       return parseOverpass(payload, latitude, longitude)
     } catch (caught) {
       lastError = caught
+      if (!(caught instanceof NearbyTimeoutError)) timedOut = false
     }
   }
-  throw lastError instanceof Error ? lastError : new AppError('Could not look up nearby restaurants. Type the name instead.')
+  if (timedOut) throw new NearbyTimeoutError()
+  throw lastError instanceof NearbyLookupError || lastError instanceof NearbyTimeoutError
+    ? lastError
+    : new NearbyLookupError()
 }
 
 async function postOverpass(endpoint: string, query: string): Promise<OverpassResponse> {
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 12000)
-  try {
-    const response = await fetch(endpoint, {
+  const payload = await fetchJson(
+    endpoint,
+    {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      },
       body: `data=${encodeURIComponent(query)}`,
-      signal: controller.signal,
-    })
-    if (!response.ok) throw new AppError('Nearby search timed out. Type the restaurant instead.')
-    return (await response.json()) as OverpassResponse
+    },
+    OVERPASS_TIMEOUT_MS,
+  )
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new NearbyLookupError()
+  return payload as OverpassResponse
+}
+
+async function fetchJson(input: RequestInfo | URL, init: RequestInit, timeoutMs: number): Promise<unknown> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(input, { ...init, signal: controller.signal })
+    if (!response.ok) throw new NearbyLookupError()
+    const text = await response.text()
+    return parseJsonBody(text)
   } catch (caught) {
-    if (caught instanceof AppError) throw caught
-    throw new AppError('Nearby search timed out. Type the restaurant instead.')
+    if (caught instanceof NearbyLookupError || caught instanceof NearbyTimeoutError) throw caught
+    if (isAbortError(caught)) throw new NearbyTimeoutError()
+    throw new NearbyLookupError()
   } finally {
     window.clearTimeout(timer)
   }
+}
+
+function parseJsonBody(text: string): unknown {
+  const trimmed = text.trim()
+  if (!trimmed || trimmed.startsWith('<')) throw new NearbyLookupError()
+  try {
+    return JSON.parse(trimmed) as unknown
+  } catch {
+    throw new NearbyLookupError()
+  }
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+}
+
+interface PhotonResponse {
+  features?: Array<{
+    properties?: {
+      name?: string
+      osm_id?: number
+      osm_type?: string
+      osm_value?: string
+      cuisine?: string
+      city?: string
+      state?: string
+    }
+    geometry?: {
+      coordinates?: number[]
+    }
+  }>
+}
+
+function parsePhoton(payload: unknown, originLat: number, originLng: number): NearbySpot[] {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new NearbyLookupError()
+  const features = (payload as PhotonResponse).features
+  if (features != null && !Array.isArray(features)) throw new NearbyLookupError()
+  const seen = new Set<string>()
+  const spots: NearbySpot[] = []
+  for (const feature of features ?? []) {
+    const name = feature.properties?.name?.trim()
+    const longitude = feature.geometry?.coordinates?.[0]
+    const latitude = feature.geometry?.coordinates?.[1]
+    if (!name || latitude == null || longitude == null || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      continue
+    }
+    const key = `${name.toLowerCase()}|${latitude.toFixed(5)}|${longitude.toFixed(5)}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const meters = distanceMeters(originLat, originLng, latitude, longitude)
+    if (meters > SEARCH_RADIUS_METERS + 50) continue
+    const osmType = feature.properties?.osm_type ?? 'photon'
+    const osmId = feature.properties?.osm_id ?? `${latitude.toFixed(5)}-${longitude.toFixed(5)}`
+    spots.push({
+      id: `${osmType}-${osmId}`,
+      name,
+      cuisine: cuisineFromTags({
+        cuisine: feature.properties?.cuisine ?? '',
+        amenity: feature.properties?.osm_value ?? '',
+      }),
+      city: (feature.properties?.city ?? '').trim(),
+      state: stateCodeFromName(feature.properties?.state ?? ''),
+      latitude,
+      longitude,
+      distanceMeters: meters,
+    })
+  }
+  return spots.sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, RESULT_LIMIT)
 }
 
 interface OverpassResponse {
@@ -251,7 +402,7 @@ function parseOverpass(payload: OverpassResponse, originLat: number, originLng: 
       distanceMeters: meters,
     })
   }
-  return spots.sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 20)
+  return spots.sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, RESULT_LIMIT)
 }
 
 function cuisineFromTags(tags: Record<string, string>): string {
