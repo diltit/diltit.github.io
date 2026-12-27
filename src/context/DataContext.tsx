@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAuth } from './AuthContext'
 import { api } from '../lib/api'
 import { messageFrom } from '../lib/errors'
@@ -54,30 +54,43 @@ const DataContext = createContext<DataValue | null>(null)
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
+  const userId = user?.id ?? null
+  const userIdRef = useRef(userId)
+  const refreshSeq = useRef(0)
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  userIdRef.current = userId
 
   const refresh = useCallback(async () => {
-    if (!user) {
+    const seq = ++refreshSeq.current
+    const requestedUserId = userIdRef.current
+    if (!requestedUserId) {
       setSnapshot(emptySnapshot)
       setLoadError(null)
       setLoaded(true)
       return
     }
     try {
-      setSnapshot(await api.loadSnapshot())
+      const next = await api.loadSnapshot()
+      if (seq !== refreshSeq.current || userIdRef.current !== requestedUserId) return
+      setSnapshot(next)
       setLoadError(null)
     } catch (error) {
+      if (seq !== refreshSeq.current || userIdRef.current !== requestedUserId) return
       setLoadError(messageFrom(error))
     } finally {
-      setLoaded(true)
+      if (seq === refreshSeq.current && userIdRef.current === requestedUserId) setLoaded(true)
     }
-  }, [user])
+  }, [])
 
   useEffect(() => {
+    refreshSeq.current += 1
+    setSnapshot(emptySnapshot)
+    setLoadError(null)
+    setLoaded(!userId)
     void refresh()
-  }, [refresh])
+  }, [userId, refresh])
 
   const saveRestaurant = useCallback(
     async (input: RestaurantInput, id?: string) => {

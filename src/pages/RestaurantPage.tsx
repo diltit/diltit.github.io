@@ -105,7 +105,7 @@ export function RestaurantPage() {
               onClick={() =>
                 setConfirm({
                   title: `Delete ${restaurant.name}?`,
-                  body: 'This removes the place for everyone, including friends’ logs, recommendations, and want-to-try items here.',
+                  body: 'You can delete this place only if nobody else has logged a dish, sent a recommendation, or saved a want-to-try here. Your own logs at this place will be removed.',
                   confirmLabel: 'Delete restaurant',
                   run: async () => {
                     await data.deleteRestaurant(restaurant.id)

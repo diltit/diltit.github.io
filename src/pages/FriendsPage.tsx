@@ -312,7 +312,11 @@ function GroupsPanel() {
       ) : (
         groups.map((group) => {
           const membership = data.groupMembers.find((member) => member.groupId === group.id && member.userId === user?.id)
+          const canSeeMembers = Boolean(
+            user?.isAdmin || group.createdBy === user?.id || membership?.status === 'approved',
+          )
           const count = data.groupMembers.filter((member) => member.groupId === group.id && member.status === 'approved').length
+          const memberLabel = canSeeMembers ? `${count} ${count === 1 ? 'member' : 'members'}` : ''
           return (
             <Link key={group.id} to={`/friends/groups/${group.id}`} className="card block px-4 py-4" data-testid="group-card">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -321,8 +325,7 @@ function GroupsPanel() {
               </div>
               {group.description ? <p className="mt-2 text-sm leading-relaxed text-muted">{group.description}</p> : null}
               <p className="mt-2 text-sm text-muted">
-                {[formatCityState(group.city, group.state), `${count} ${count === 1 ? 'member' : 'members'}`].filter(Boolean).join(' · ') ||
-                  `${count} ${count === 1 ? 'member' : 'members'}`}
+                {[formatCityState(group.city, group.state), memberLabel].filter(Boolean).join(' · ') || 'Open to see details'}
               </p>
             </Link>
           )

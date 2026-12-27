@@ -25,7 +25,8 @@ export interface NearbySearchResult {
 const SEARCH_RADIUS_METERS = 800
 const RESULT_LIMIT = 20
 const PHOTON_TIMEOUT_MS = 8000
-const OVERPASS_TIMEOUT_MS = 4000
+const OVERPASS_QUERY_TIMEOUT_S = 8
+const OVERPASS_TIMEOUT_MS = (OVERPASS_QUERY_TIMEOUT_S + 2) * 1000
 const PHOTON_OSM_TAGS = [
   'amenity:restaurant',
   'amenity:cafe',
@@ -241,7 +242,7 @@ async function queryPhoton(latitude: number, longitude: number): Promise<NearbyS
 
 async function queryOverpass(latitude: number, longitude: number): Promise<NearbySpot[]> {
   const query = `
-    [out:json][timeout:8];
+    [out:json][timeout:${OVERPASS_QUERY_TIMEOUT_S}];
     (
       node["amenity"~"^(restaurant|cafe|bar|fast_food|pub)$"](around:${SEARCH_RADIUS_METERS},${latitude},${longitude});
       way["amenity"~"^(restaurant|cafe|bar|fast_food|pub)$"](around:${SEARCH_RADIUS_METERS},${latitude},${longitude});

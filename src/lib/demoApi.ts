@@ -148,8 +148,27 @@ function canSeeDish(state: DemoState, viewerId: string, ownerId: string): boolea
 }
 
 function canSeeMember(state: DemoState, viewerId: string, member: GroupMember): boolean {
-  if (member.userId === viewerId || member.status === 'approved') return true
-  return isGroupAdmin(state, member.groupId, viewerId)
+  if (member.userId === viewerId) return true
+  const viewer = state.users.find((user) => user.id === viewerId)
+  if (viewer?.isAdmin) return true
+  const group = state.groups.find((item) => item.id === member.groupId)
+  if (group?.createdBy === viewerId) return true
+  if (isGroupAdmin(state, member.groupId, viewerId)) return true
+  return member.status === 'approved' && isApprovedMember(state, member.groupId, viewerId)
+}
+
+function restaurantHasOtherPeoplesActivity(state: DemoState, restaurantId: string, ownerId: string): boolean {
+  return (
+    state.dishes.some((dish) => dish.restaurantId === restaurantId && dish.userId !== ownerId) ||
+    state.recommendations.some(
+      (recommendation) =>
+        recommendation.restaurantId === restaurantId &&
+        recommendation.fromUserId !== ownerId &&
+        recommendation.toUserId !== ownerId,
+    ) ||
+    state.wantToTry.some((item) => item.restaurantId === restaurantId && item.userId !== ownerId) ||
+    state.groupRecommendations.some((item) => item.restaurantId === restaurantId && item.fromUserId !== ownerId)
+  )
 }
 
 function buildSnapshot(state: DemoState, userId: string): Snapshot {
@@ -381,6 +400,11 @@ export const demoApi = {
     const existing = state.restaurants.find((restaurant) => restaurant.id === id)
     if (!existing) return
     if (existing.createdBy !== user.id) throw new AppError('You can only delete a restaurant you added.')
+    if (restaurantHasOtherPeoplesActivity(state, id, user.id)) {
+      throw new AppError(
+        'Other people still have dishes, recommendations, or saved items at this place. You can edit it, but you cannot delete it.',
+      )
+    }
     state.restaurants = state.restaurants.filter((restaurant) => restaurant.id !== id)
     state.dishes = state.dishes.filter((dish) => dish.restaurantId !== id)
     state.recommendations = state.recommendations.filter((recommendation) => recommendation.restaurantId !== id)

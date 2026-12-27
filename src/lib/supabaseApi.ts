@@ -312,6 +312,25 @@ function raise(error: { message?: string; code?: string } | null): void {
   if (error) throw new AppError(friendlyError(error))
 }
 
+const SNAPSHOT_PAGE_SIZE = 1000
+
+async function fetchAllRows<T>(
+  run: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message?: string; code?: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let from = 0; ; from += SNAPSHOT_PAGE_SIZE) {
+    const { data, error } = await run(from, from + SNAPSHOT_PAGE_SIZE - 1)
+    raise(error)
+    const page = data ?? []
+    rows.push(...page)
+    if (page.length < SNAPSHOT_PAGE_SIZE) break
+  }
+  return rows
+}
+
 async function currentUser(): Promise<{ id: string; email?: string }> {
   const client = requireClient()
   const { data, error } = await client.auth.getSession()
@@ -464,76 +483,101 @@ export const supabaseApi = {
   async loadSnapshot() {
     const client = requireClient()
     await currentUser()
-    const [restaurantsRes, dishesRes, friendsRes, recsRes, wantRes, groupsRes, membersRes, groupRecsRes] = await Promise.all([
-      client
-        .from('restaurants')
-        .select(`${restaurantColumns}, creator:profiles!restaurants_created_by_fkey (${profileEmbed})`)
-        .order('updated_at', { ascending: false }),
-      client
-        .from('dish_entries')
-        .select(`
+    const [restaurants, dishes, friendships, recommendations, wantToTry, groups, groupMembers, groupRecommendations] =
+      await Promise.all([
+        fetchAllRows<RestaurantRow>((from, to) =>
+          client
+            .from('restaurants')
+            .select(`${restaurantColumns}, creator:profiles!restaurants_created_by_fkey (${profileEmbed})`)
+            .order('updated_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllRows<DishRow>((from, to) =>
+          client
+            .from('dish_entries')
+            .select(`
           id, user_id, restaurant_id, dish_name, category, verdict, rating, must_order_again, notes, tried_at, created_at, updated_at,
           author:profiles!dish_entries_user_id_fkey (${profileEmbed}),
           restaurant:restaurants!dish_entries_restaurant_id_fkey (${restaurantColumns})
         `)
-        .order('tried_at', { ascending: false }),
-      client
-        .from('friendships')
-        .select(`
+            .order('tried_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllRows<FriendshipRow>((from, to) =>
+          client
+            .from('friendships')
+            .select(`
           id, requester_id, addressee_id, status, created_at, updated_at,
           requester:profiles!friendships_requester_id_fkey (${profileEmbed}),
           addressee:profiles!friendships_addressee_id_fkey (${profileEmbed})
         `)
-        .order('created_at', { ascending: false }),
-      client
-        .from('recommendations')
-        .select(`
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllRows<RecommendationRow>((from, to) =>
+          client
+            .from('recommendations')
+            .select(`
           id, from_user_id, to_user_id, restaurant_id, dish_name, note, dish_entry_id, created_at,
           from_user:profiles!recommendations_from_user_id_fkey (${profileEmbed}),
           to_user:profiles!recommendations_to_user_id_fkey (${profileEmbed}),
           restaurant:restaurants!recommendations_restaurant_id_fkey (${briefRestaurantColumns})
         `)
-        .order('created_at', { ascending: false }),
-      client
-        .from('want_to_try')
-        .select(`
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllRows<WantRow>((from, to) =>
+          client
+            .from('want_to_try')
+            .select(`
           id, user_id, restaurant_id, dish_name, note, recommendation_id, created_at,
           restaurant:restaurants!want_to_try_restaurant_id_fkey (${briefRestaurantColumns})
         `)
-        .order('created_at', { ascending: false }),
-      client
-        .from('groups')
-        .select(`${groupColumns}, creator:profiles!groups_created_by_fkey (${profileEmbed})`)
-        .order('name', { ascending: true }),
-      client
-        .from('group_members')
-        .select(`id, group_id, user_id, role, status, created_at, updated_at, profile:profiles!group_members_user_id_fkey (${profileEmbed})`),
-      client
-        .from('group_recommendations')
-        .select(`
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllRows<GroupRow>((from, to) =>
+          client
+            .from('groups')
+            .select(`${groupColumns}, creator:profiles!groups_created_by_fkey (${profileEmbed})`)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllRows<GroupMemberRow>((from, to) =>
+          client
+            .from('group_members')
+            .select(`id, group_id, user_id, role, status, created_at, updated_at, profile:profiles!group_members_user_id_fkey (${profileEmbed})`)
+            .order('id', { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllRows<GroupRecommendationRow>((from, to) =>
+          client
+            .from('group_recommendations')
+            .select(`
           id, group_id, from_user_id, restaurant_id, dish_name, note, dish_entry_id, created_at,
           from_user:profiles!group_recommendations_from_user_id_fkey (${profileEmbed}),
           restaurant:restaurants!group_recommendations_restaurant_id_fkey (${briefRestaurantColumns})
         `)
-        .order('created_at', { ascending: false }),
-    ])
-    raise(restaurantsRes.error)
-    raise(dishesRes.error)
-    raise(friendsRes.error)
-    raise(recsRes.error)
-    raise(wantRes.error)
-    raise(groupsRes.error)
-    raise(membersRes.error)
-    raise(groupRecsRes.error)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to),
+        ),
+      ])
     const snapshot: Snapshot = {
-      restaurants: ((restaurantsRes.data ?? []) as RestaurantRow[]).map(mapRestaurant),
-      dishes: ((dishesRes.data ?? []) as DishRow[]).map(mapDish),
-      friendships: ((friendsRes.data ?? []) as FriendshipRow[]).map(mapFriendship),
-      recommendations: ((recsRes.data ?? []) as RecommendationRow[]).map(mapRecommendation),
-      wantToTry: ((wantRes.data ?? []) as WantRow[]).map(mapWant),
-      groups: ((groupsRes.data ?? []) as GroupRow[]).map(mapGroup),
-      groupMembers: ((membersRes.data ?? []) as GroupMemberRow[]).map(mapGroupMember),
-      groupRecommendations: ((groupRecsRes.data ?? []) as GroupRecommendationRow[]).map(mapGroupRecommendation),
+      restaurants: restaurants.map(mapRestaurant),
+      dishes: dishes.map(mapDish),
+      friendships: friendships.map(mapFriendship),
+      recommendations: recommendations.map(mapRecommendation),
+      wantToTry: wantToTry.map(mapWant),
+      groups: groups.map(mapGroup),
+      groupMembers: groupMembers.map(mapGroupMember),
+      groupRecommendations: groupRecommendations.map(mapGroupRecommendation),
     }
     return snapshot
   },
