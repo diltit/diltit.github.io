@@ -27,9 +27,10 @@ export function stateCodeFromName(value: string): string {
   return match?.code ?? trimmed
 }
 
-export async function detectCurrentPlace(): Promise<ResolvedPlace> {
-  const position = await readBrowserPosition()
-  const resolved = await reverseGeocode(position.coords.latitude, position.coords.longitude)
+export async function detectCurrentPlace(signal?: AbortSignal): Promise<ResolvedPlace> {
+  const position = await readBrowserPosition(signal)
+  throwIfAborted(signal)
+  const resolved = await reverseGeocode(position.coords.latitude, position.coords.longitude, signal)
   return { ...resolved, source: 'geolocation' }
 }
 
@@ -44,60 +45,83 @@ export function placeFromCityState(city: string, state: string, source: Resolved
   }
 }
 
-function readBrowserPosition(): Promise<GeolocationPosition> {
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new AppError('Location lookup was cancelled.')
+}
+
+function readBrowserPosition(signal?: AbortSignal): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new AppError('This browser cannot share a location. Pick a city and state instead.'))
       return
     }
-    navigator.geolocation.getCurrentPosition(resolve, (error) => {
-      if (error.code === error.PERMISSION_DENIED) {
-        reject(new AppError('Location permission was denied. Pick a city and state instead.'))
-        return
-      }
-      if (error.code === error.TIMEOUT) {
-        reject(new AppError('Finding your location took too long. Pick a city and state instead.'))
-        return
-      }
-      reject(new AppError('Could not read your location. Pick a city and state instead.'))
-    }, {
-      enableHighAccuracy: false,
-      timeout: 10000,
-      maximumAge: 5 * 60 * 1000,
-    })
+    const timer = window.setTimeout(() => {
+      reject(new AppError('Finding your location took too long. Pick a city and state instead.'))
+    }, 11000)
+    const onAbort = () => {
+      window.clearTimeout(timer)
+      reject(new AppError('Location lookup was cancelled.'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        window.clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        resolve(position)
+      },
+      (error) => {
+        window.clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        if (error.code === error.PERMISSION_DENIED) {
+          reject(new AppError('Location permission was denied. Pick a city and state instead.'))
+          return
+        }
+        if (error.code === error.TIMEOUT) {
+          reject(new AppError('Finding your location took too long. Pick a city and state instead.'))
+          return
+        }
+        reject(new AppError('Could not read your location. Pick a city and state instead.'))
+      },
+      {
+        enableHighAccuracy: false,
+        timeout: 10000,
+        maximumAge: 5 * 60 * 1000,
+      },
+    )
   })
 }
 
-async function reverseGeocode(latitude: number, longitude: number): Promise<Omit<ResolvedPlace, 'source'>> {
+async function reverseGeocode(latitude: number, longitude: number, signal?: AbortSignal): Promise<Omit<ResolvedPlace, 'source'>> {
   try {
-    return await reverseWithPhoton(latitude, longitude)
-  } catch {
+    return await reverseWithPhoton(latitude, longitude, signal)
+  } catch (caught) {
+    throwIfAborted(signal)
+    if (caught instanceof AppError && caught.message === 'Location lookup was cancelled.') throw caught
     try {
-      return await reverseWithBigDataCloud(latitude, longitude)
-    } catch {
-      try {
-        return await reverseWithNominatim(latitude, longitude)
-      } catch {
-        throw new AppError('Found your position, but could not turn it into a city. Pick a city and state instead.')
-      }
+      return await reverseWithBigDataCloud(latitude, longitude, signal)
+    } catch (fallback) {
+      throwIfAborted(signal)
+      if (fallback instanceof AppError && fallback.message === 'Location lookup was cancelled.') throw fallback
+      throw new AppError('Found your position, but could not turn it into a city. Pick a city and state instead.')
     }
   }
 }
 
-async function reverseWithPhoton(latitude: number, longitude: number): Promise<Omit<ResolvedPlace, 'source'>> {
+async function reverseWithPhoton(latitude: number, longitude: number, signal?: AbortSignal): Promise<Omit<ResolvedPlace, 'source'>> {
   try {
-    return await photonReversePlace(latitude, longitude)
+    return await photonReversePlace(latitude, longitude, signal)
   } catch {
-    return await photonReversePlace(latitude, longitude)
+    throwIfAborted(signal)
+    return await photonReversePlace(latitude, longitude, signal)
   }
 }
 
-async function photonReversePlace(latitude: number, longitude: number): Promise<Omit<ResolvedPlace, 'source'>> {
+async function photonReversePlace(latitude: number, longitude: number, signal?: AbortSignal): Promise<Omit<ResolvedPlace, 'source'>> {
   const url = new URL('https://photon.komoot.io/reverse')
   url.searchParams.set('lat', String(latitude))
   url.searchParams.set('lon', String(longitude))
   url.searchParams.set('limit', '8')
-  const payload = await fetchJson(url, { headers: { Accept: 'application/json' } })
+  const payload = await fetchJson(url, { headers: { Accept: 'application/json' } }, signal)
   const place = placeFromPhoton(payload)
   if (!place) throw new Error('empty geocode')
   return place
@@ -132,12 +156,12 @@ function cityFromPhoton(properties: PhotonProperties): string {
   return ''
 }
 
-async function reverseWithBigDataCloud(latitude: number, longitude: number): Promise<Omit<ResolvedPlace, 'source'>> {
+async function reverseWithBigDataCloud(latitude: number, longitude: number, signal?: AbortSignal): Promise<Omit<ResolvedPlace, 'source'>> {
   const url = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client')
   url.searchParams.set('latitude', String(latitude))
   url.searchParams.set('longitude', String(longitude))
   url.searchParams.set('localityLanguage', 'en')
-  const data = (await fetchJson(url)) as {
+  const data = (await fetchJson(url, {}, signal)) as {
     city?: string
     locality?: string
     principalSubdivision?: string
@@ -152,31 +176,23 @@ async function reverseWithBigDataCloud(latitude: number, longitude: number): Pro
   return { city, state, label: formatCityState(city, state) }
 }
 
-async function reverseWithNominatim(latitude: number, longitude: number): Promise<Omit<ResolvedPlace, 'source'>> {
-  const url = new URL('https://nominatim.openstreetmap.org/reverse')
-  url.searchParams.set('format', 'jsonv2')
-  url.searchParams.set('lat', String(latitude))
-  url.searchParams.set('lon', String(longitude))
-  const data = (await fetchJson(url, { headers: { Accept: 'application/json' } })) as {
-    address?: { city?: string; town?: string; village?: string; hamlet?: string; state?: string }
-  }
-  const address = data.address ?? {}
-  const city = (address.city || address.town || address.village || address.hamlet || '').trim()
-  const state = stateCodeFromName(address.state ?? '')
-  if (!city && !state) throw new Error('empty geocode')
-  return { city, state, label: formatCityState(city, state) }
-}
-
-async function fetchJson(input: URL, init: RequestInit = {}): Promise<unknown> {
+async function fetchJson(input: URL, init: RequestInit = {}, signal?: AbortSignal): Promise<unknown> {
+  throwIfAborted(signal)
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), GEOCODE_TIMEOUT_MS)
+  const onAbort = () => controller.abort()
+  signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const response = await fetch(input, { ...init, signal: controller.signal })
     if (!response.ok) throw new Error('geocode failed')
     const text = await response.text()
     return parseJsonBody(text)
+  } catch (caught) {
+    if (signal?.aborted) throw new AppError('Location lookup was cancelled.')
+    throw caught
   } finally {
     window.clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
   }
 }
 

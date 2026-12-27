@@ -79,16 +79,17 @@ export function distanceMeters(aLat: number, aLng: number, bLat: number, bLng: n
   return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)))
 }
 
-export async function findNearbyRestaurants(): Promise<NearbySearchResult> {
-  if (demoMode) return demoNearby()
+export async function findNearbyRestaurants(signal?: AbortSignal): Promise<NearbySearchResult> {
+  if (demoMode) return demoNearby(signal)
 
-  const position = await readPosition()
+  const position = await readPosition(signal)
+  if (signal?.aborted) throw new AppError('Nearby lookup was cancelled.')
   const latitude = position.coords.latitude
   const longitude = position.coords.longitude
   try {
     const [place, spots] = await Promise.all([
-      reversePlace(latitude, longitude),
-      queryNearbySpots(latitude, longitude),
+      reversePlace(latitude, longitude, signal),
+      queryNearbySpots(latitude, longitude, signal),
     ])
     const withPlace = spots
       .map((spot) => ({
@@ -109,6 +110,7 @@ export async function findNearbyRestaurants(): Promise<NearbySearchResult> {
     }
   } catch (caught) {
     if (caught instanceof AppError) throw caught
+    if (signal?.aborted) throw new AppError('Nearby lookup was cancelled.')
     if (caught instanceof NearbyTimeoutError) {
       throw new AppError('Nearby search timed out. Type the restaurant instead.')
     }
@@ -116,11 +118,11 @@ export async function findNearbyRestaurants(): Promise<NearbySearchResult> {
   }
 }
 
-async function demoNearby(): Promise<NearbySearchResult> {
+async function demoNearby(signal?: AbortSignal): Promise<NearbySearchResult> {
   let origin = { latitude: 37.7955, longitude: -122.3937, city: 'San Francisco', state: 'CA' }
-  let note = `Demo Mode is showing sample spots around ${origin.city}, ${origin.state}.`
+  let note: string
   try {
-    const position = await readPosition()
+    const position = await readPosition(signal)
     const austin = distanceMeters(position.coords.latitude, position.coords.longitude, 30.2672, -97.7431)
     const sf = distanceMeters(position.coords.latitude, position.coords.longitude, 37.7749, -122.4194)
     origin =
@@ -149,7 +151,7 @@ async function demoNearby(): Promise<NearbySearchResult> {
   }
 }
 
-function readPosition(): Promise<GeolocationPosition> {
+function readPosition(signal?: AbortSignal): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new AppError('This browser cannot share a location. Type the restaurant instead.'))
@@ -158,13 +160,20 @@ function readPosition(): Promise<GeolocationPosition> {
     const timer = window.setTimeout(() => {
       reject(new AppError('Finding your location took too long. Type the restaurant instead.'))
     }, 11000)
+    const onAbort = () => {
+      window.clearTimeout(timer)
+      reject(new AppError('Nearby lookup was cancelled.'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
     navigator.geolocation.getCurrentPosition(
       (position) => {
         window.clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         resolve(position)
       },
       (error) => {
         window.clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         if (error.code === error.PERMISSION_DENIED) {
           reject(new AppError('Location permission was denied. Type the restaurant instead.'))
           return
@@ -180,9 +189,11 @@ function readPosition(): Promise<GeolocationPosition> {
   })
 }
 
-async function reversePlace(latitude: number, longitude: number): Promise<{ city: string; state: string }> {
+async function reversePlace(latitude: number, longitude: number, signal?: AbortSignal): Promise<{ city: string; state: string }> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 6000)
+  const onAbort = () => controller.abort()
+  signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const url = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client')
     url.searchParams.set('latitude', String(latitude))
@@ -205,22 +216,24 @@ async function reversePlace(latitude: number, longitude: number): Promise<{ city
     return { city: '', state: '' }
   } finally {
     window.clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
   }
 }
 
-async function queryNearbySpots(latitude: number, longitude: number): Promise<NearbySpot[]> {
+async function queryNearbySpots(latitude: number, longitude: number, signal?: AbortSignal): Promise<NearbySpot[]> {
   let photonTimedOut = false
   let photonFailed = false
   try {
-    const photonSpots = await queryPhoton(latitude, longitude)
+    const photonSpots = await queryPhoton(latitude, longitude, signal)
     if (photonSpots.length > 0) return photonSpots
   } catch (caught) {
+    if (signal?.aborted) throw new AppError('Nearby lookup was cancelled.')
     photonFailed = true
     photonTimedOut = caught instanceof NearbyTimeoutError
   }
 
   try {
-    return await queryOverpass(latitude, longitude)
+    return await queryOverpass(latitude, longitude, signal)
   } catch (caught) {
     const overpassTimedOut = caught instanceof NearbyTimeoutError
     if (overpassTimedOut && (!photonFailed || photonTimedOut)) {
@@ -230,17 +243,17 @@ async function queryNearbySpots(latitude: number, longitude: number): Promise<Ne
   }
 }
 
-async function queryPhoton(latitude: number, longitude: number): Promise<NearbySpot[]> {
+async function queryPhoton(latitude: number, longitude: number, signal?: AbortSignal): Promise<NearbySpot[]> {
   const url = new URL('https://photon.komoot.io/reverse')
   url.searchParams.set('lat', String(latitude))
   url.searchParams.set('lon', String(longitude))
   url.searchParams.set('limit', '50')
   for (const tag of PHOTON_OSM_TAGS) url.searchParams.append('osm_tag', tag)
-  const payload = await fetchJson(url, { headers: { Accept: 'application/json' } }, PHOTON_TIMEOUT_MS)
+  const payload = await fetchJson(url, { headers: { Accept: 'application/json' } }, PHOTON_TIMEOUT_MS, signal)
   return parsePhoton(payload, latitude, longitude)
 }
 
-async function queryOverpass(latitude: number, longitude: number): Promise<NearbySpot[]> {
+async function queryOverpass(latitude: number, longitude: number, signal?: AbortSignal): Promise<NearbySpot[]> {
   const query = `
     [out:json][timeout:${OVERPASS_QUERY_TIMEOUT_S}];
     (
@@ -253,7 +266,7 @@ async function queryOverpass(latitude: number, longitude: number): Promise<Nearb
   let timedOut = true
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
-      const payload = await postOverpass(endpoint, query)
+      const payload = await postOverpass(endpoint, query, signal)
       return parseOverpass(payload, latitude, longitude)
     } catch (caught) {
       lastError = caught
@@ -266,7 +279,7 @@ async function queryOverpass(latitude: number, longitude: number): Promise<Nearb
     : new NearbyLookupError()
 }
 
-async function postOverpass(endpoint: string, query: string): Promise<OverpassResponse> {
+async function postOverpass(endpoint: string, query: string, signal?: AbortSignal): Promise<OverpassResponse> {
   const payload = await fetchJson(
     endpoint,
     {
@@ -278,25 +291,32 @@ async function postOverpass(endpoint: string, query: string): Promise<OverpassRe
       body: `data=${encodeURIComponent(query)}`,
     },
     OVERPASS_TIMEOUT_MS,
+    signal,
   )
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new NearbyLookupError()
   return payload as OverpassResponse
 }
 
-async function fetchJson(input: RequestInfo | URL, init: RequestInit, timeoutMs: number): Promise<unknown> {
+async function fetchJson(input: RequestInfo | URL, init: RequestInit, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+  if (signal?.aborted) throw new AppError('Nearby lookup was cancelled.')
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), timeoutMs)
+  const onAbort = () => controller.abort()
+  signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const response = await fetch(input, { ...init, signal: controller.signal })
     if (!response.ok) throw new NearbyLookupError()
     const text = await response.text()
     return parseJsonBody(text)
   } catch (caught) {
+    if (caught instanceof AppError) throw caught
+    if (signal?.aborted) throw new AppError('Nearby lookup was cancelled.')
     if (caught instanceof NearbyLookupError || caught instanceof NearbyTimeoutError) throw caught
     if (isAbortError(caught)) throw new NearbyTimeoutError()
     throw new NearbyLookupError()
   } finally {
     window.clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -331,7 +351,7 @@ interface PhotonResponse {
   }>
 }
 
-function parsePhoton(payload: unknown, originLat: number, originLng: number): NearbySpot[] {
+export function parsePhoton(payload: unknown, originLat: number, originLng: number): NearbySpot[] {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new NearbyLookupError()
   const features = (payload as PhotonResponse).features
   if (features != null && !Array.isArray(features)) throw new NearbyLookupError()
@@ -379,7 +399,7 @@ interface OverpassResponse {
   }>
 }
 
-function parseOverpass(payload: OverpassResponse, originLat: number, originLng: number): NearbySpot[] {
+export function parseOverpass(payload: OverpassResponse, originLat: number, originLng: number): NearbySpot[] {
   const seen = new Set<string>()
   const spots: NearbySpot[] = []
   for (const element of payload.elements ?? []) {

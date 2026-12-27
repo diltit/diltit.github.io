@@ -26,10 +26,12 @@ export function Avatar({
     setFailed(false)
   }, [src])
 
-  if (src && !failed) {
+  const safeSrc = safeAvatarSrc(src)
+
+  if (safeSrc && !failed) {
     return (
       <img
-        src={src}
+        src={safeSrc}
         alt=""
         className={cx('inline-block shrink-0 rounded-full object-cover', sizes[size], className)}
         onError={() => setFailed(true)}
@@ -46,4 +48,11 @@ export function Avatar({
       {initials(name)}
     </span>
   )
+}
+
+function safeAvatarSrc(src?: string | null): string | null {
+  if (!src) return null
+  if (src.startsWith('data:image/')) return src
+  if (src.startsWith('https://')) return src
+  return null
 }

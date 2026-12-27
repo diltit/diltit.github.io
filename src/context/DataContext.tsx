@@ -14,6 +14,7 @@ import type {
   Restaurant,
   RestaurantInput,
   Snapshot,
+  SnapshotPart,
   WantToTryInput,
 } from '../types'
 import { emptySnapshot } from '../types'
@@ -26,7 +27,7 @@ interface DataValue extends Snapshot {
   outgoingRequests: Friendship[]
   myGroups: FoodGroup[]
   adminJoinRequests: GroupMember[]
-  refresh: () => Promise<void>
+  refresh: (parts?: SnapshotPart[]) => Promise<void>
   saveRestaurant: (input: RestaurantInput, id?: string) => Promise<Restaurant>
   deleteRestaurant: (id: string) => Promise<void>
   saveDish: (input: DishInput, id?: string) => Promise<void>
@@ -62,7 +63,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null)
   userIdRef.current = userId
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (parts?: SnapshotPart[]) => {
     const seq = ++refreshSeq.current
     const requestedUserId = userIdRef.current
     if (!requestedUserId) {
@@ -72,9 +73,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return
     }
     try {
-      const next = await api.loadSnapshot()
+      const next = await api.loadSnapshot(parts)
       if (seq !== refreshSeq.current || userIdRef.current !== requestedUserId) return
-      setSnapshot(next)
+      setSnapshot((current) => (parts ? mergeSnapshot(current, next, parts) : next))
       setLoadError(null)
     } catch (error) {
       if (seq !== refreshSeq.current || userIdRef.current !== requestedUserId) return
@@ -95,16 +96,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const saveRestaurant = useCallback(
     async (input: RestaurantInput, id?: string) => {
       const saved = await api.saveRestaurant(input, id)
-      await refresh()
+      await refresh(['restaurants', 'dishes'])
       return saved
     },
     [refresh],
   )
 
   const run = useCallback(
-    async (action: () => Promise<void>) => {
+    async (action: () => Promise<void>, parts: SnapshotPart[]) => {
       await action()
-      await refresh()
+      await refresh(parts)
     },
     [refresh],
   )
@@ -149,44 +150,59 @@ export function DataProvider({ children }: { children: ReactNode }) {
     )
     const active = new Set(snapshot.groups.filter((group) => !group.archivedAt).map((group) => group.id))
     return snapshot.groupMembers.filter((member) => member.status === 'pending' && adminGroups.has(member.groupId) && active.has(member.groupId))
-  }, [snapshot.groupMembers, user])
+  }, [snapshot.groupMembers, snapshot.groups, user])
 
-  const value: DataValue = {
-    ...snapshot,
-    loaded,
-    loadError,
-    friends,
-    incomingRequests,
-    outgoingRequests,
-    myGroups,
-    adminJoinRequests,
-    refresh,
-    saveRestaurant,
-    deleteRestaurant: (id) => run(() => api.deleteRestaurant(id)),
-    saveDish: (input, id) => run(() => api.saveDish(input, id)),
-    deleteDish: (id) => run(() => api.deleteDish(id)),
-    sendFriendRequest: (handle) => run(() => api.sendFriendRequest(handle)),
-    acceptFriendRequest: (id) => run(() => api.acceptFriendRequest(id)),
-    removeFriendship: (id) => run(() => api.removeFriendship(id)),
-    sendRecommendation: (input) => run(() => api.sendRecommendation(input)),
-    dismissRecommendation: (id) => run(() => api.dismissRecommendation(id)),
-    saveWantToTry: (input) => run(() => api.saveWantToTry(input)),
-    removeWantToTry: (id) => run(() => api.removeWantToTry(id)),
-    createGroup: async (input) => {
-      const saved = await api.createGroup(input)
-      await refresh()
-      return saved
-    },
-    requestToJoin: (groupId) => run(() => api.requestToJoin(groupId)),
-    reviewJoinRequest: (memberId, decision) => run(() => api.reviewJoinRequest(memberId, decision)),
-    removeGroupMember: (memberId) => run(() => api.removeGroupMember(memberId)),
-    promoteGroupMember: (memberId) => run(() => api.promoteGroupMember(memberId)),
-    leaveGroup: (groupId) => run(() => api.leaveGroup(groupId)),
-    sendGroupRecommendation: (input) => run(() => api.sendGroupRecommendation(input)),
-    archiveGroup: (groupId) => run(() => api.archiveGroup(groupId)),
-    unarchiveGroup: (groupId) => run(() => api.unarchiveGroup(groupId)),
-    deleteGroup: (groupId) => run(() => api.deleteGroup(groupId)),
-  }
+  const value = useMemo<DataValue>(
+    () => ({
+      ...snapshot,
+      loaded,
+      loadError,
+      friends,
+      incomingRequests,
+      outgoingRequests,
+      myGroups,
+      adminJoinRequests,
+      refresh,
+      saveRestaurant,
+      deleteRestaurant: (id) => run(() => api.deleteRestaurant(id), ['restaurants', 'dishes', 'recommendations', 'wantToTry', 'groupRecommendations']),
+      saveDish: (input, id) => run(() => api.saveDish(input, id), ['dishes']),
+      deleteDish: (id) => run(() => api.deleteDish(id), ['dishes', 'recommendations', 'groupRecommendations']),
+      sendFriendRequest: (handle) => run(() => api.sendFriendRequest(handle), ['friendships']),
+      acceptFriendRequest: (id) => run(() => api.acceptFriendRequest(id), ['friendships', 'dishes']),
+      removeFriendship: (id) => run(() => api.removeFriendship(id), ['friendships', 'dishes']),
+      sendRecommendation: (input) => run(() => api.sendRecommendation(input), ['recommendations']),
+      dismissRecommendation: (id) => run(() => api.dismissRecommendation(id), ['recommendations']),
+      saveWantToTry: (input) => run(() => api.saveWantToTry(input), ['wantToTry']),
+      removeWantToTry: (id) => run(() => api.removeWantToTry(id), ['wantToTry']),
+      createGroup: async (input) => {
+        const saved = await api.createGroup(input)
+        await refresh(['groups', 'groupMembers'])
+        return saved
+      },
+      requestToJoin: (groupId) => run(() => api.requestToJoin(groupId), ['groupMembers']),
+      reviewJoinRequest: (memberId, decision) => run(() => api.reviewJoinRequest(memberId, decision), ['groupMembers', 'dishes']),
+      removeGroupMember: (memberId) => run(() => api.removeGroupMember(memberId), ['groupMembers', 'dishes']),
+      promoteGroupMember: (memberId) => run(() => api.promoteGroupMember(memberId), ['groupMembers']),
+      leaveGroup: (groupId) => run(() => api.leaveGroup(groupId), ['groupMembers', 'groups', 'dishes', 'groupRecommendations']),
+      sendGroupRecommendation: (input) => run(() => api.sendGroupRecommendation(input), ['groupRecommendations']),
+      archiveGroup: (groupId) => run(() => api.archiveGroup(groupId), ['groups', 'groupMembers', 'dishes']),
+      unarchiveGroup: (groupId) => run(() => api.unarchiveGroup(groupId), ['groups', 'groupMembers', 'dishes']),
+      deleteGroup: (groupId) => run(() => api.deleteGroup(groupId), ['groups', 'groupMembers', 'groupRecommendations', 'dishes']),
+    }),
+    [
+      snapshot,
+      loaded,
+      loadError,
+      friends,
+      incomingRequests,
+      outgoingRequests,
+      myGroups,
+      adminJoinRequests,
+      refresh,
+      saveRestaurant,
+      run,
+    ],
+  )
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
 }
@@ -195,4 +211,17 @@ export function useData(): DataValue {
   const value = useContext(DataContext)
   if (!value) throw new Error('useData must be used inside DataProvider')
   return value
+}
+
+function mergeSnapshot(current: Snapshot, next: Snapshot, parts: SnapshotPart[]): Snapshot {
+  return {
+    restaurants: parts.includes('restaurants') ? next.restaurants : current.restaurants,
+    dishes: parts.includes('dishes') ? next.dishes : current.dishes,
+    friendships: parts.includes('friendships') ? next.friendships : current.friendships,
+    recommendations: parts.includes('recommendations') ? next.recommendations : current.recommendations,
+    wantToTry: parts.includes('wantToTry') ? next.wantToTry : current.wantToTry,
+    groups: parts.includes('groups') ? next.groups : current.groups,
+    groupMembers: parts.includes('groupMembers') ? next.groupMembers : current.groupMembers,
+    groupRecommendations: parts.includes('groupRecommendations') ? next.groupRecommendations : current.groupRecommendations,
+  }
 }

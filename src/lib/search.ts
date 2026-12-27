@@ -91,20 +91,23 @@ function restaurantMatches(restaurant: Restaurant, state: SearchState): boolean 
     .includes(query)
 }
 
-function activity(restaurant: Restaurant, dishes: DishEntry[]): string {
-  let latest = restaurant.updatedAt
+function latestActivityByRestaurant(restaurants: Restaurant[], dishes: DishEntry[]): Map<string, string> {
+  const latest = new Map<string, string>()
+  for (const restaurant of restaurants) latest.set(restaurant.id, restaurant.updatedAt)
   for (const dish of dishes) {
-    if (dish.restaurantId === restaurant.id && dish.updatedAt > latest) latest = dish.updatedAt
+    const current = latest.get(dish.restaurantId)
+    if (!current || dish.updatedAt > current) latest.set(dish.restaurantId, dish.updatedAt)
   }
   return latest
 }
 
 export function searchFood(state: SearchState, restaurants: Restaurant[], dishes: DishEntry[]) {
   if (isDirectoryMode(state)) {
+    const latest = latestActivityByRestaurant(restaurants, dishes)
     return {
       directory: true,
       dishes: [] as DishEntry[],
-      restaurants: [...restaurants].sort((a, b) => activity(b, dishes).localeCompare(activity(a, dishes))),
+      restaurants: [...restaurants].sort((a, b) => (latest.get(b.id) ?? b.updatedAt).localeCompare(latest.get(a.id) ?? a.updatedAt)),
     }
   }
   return {

@@ -4,8 +4,9 @@ import { AppError } from './errors'
 import { sameDishName } from './format'
 import { blobToDataUrl } from './avatarImage'
 import { GROUP_CREATION_LIMIT, isActiveGroup, normalizeGroupName } from './groups'
+import { sameRestaurantPlace } from './restaurants'
 import { createSeed, type DemoState, type DemoUser } from './sampleData'
-import { validateDish, validateGroup, validateGroupRecommendation, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
+import { validateDish, validateEmail, validateGroup, validateGroupRecommendation, validatePassword, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
 
 export const DEMO_STORAGE_KEY = 'diltit.demo.v4'
 
@@ -26,7 +27,14 @@ function load(): DemoState {
 }
 
 function persist(state: DemoState): DemoState {
-  localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state))
+  try {
+    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state))
+  } catch (error) {
+    if (error instanceof DOMException && (error.name === 'QuotaExceededError' || error.code === 22)) {
+      throw new AppError('This browser is out of space for Demo Mode. Remove a photo or reset the sample notebook.')
+    }
+    throw error
+  }
   return state
 }
 
@@ -315,6 +323,20 @@ export const demoApi = {
     persist(state)
   },
 
+  async requestPasswordReset(email) {
+    validateEmail(email)
+    throw new AppError('Demo Mode does not send email. Every sample password is demo.')
+  },
+
+  async updatePassword(password) {
+    const clean = validatePassword(password)
+    const state = load()
+    const user = requireUser(state)
+    user.password = clean
+    persist(state)
+    return toProfile(user)
+  },
+
   async updateProfile(input) {
     const clean = validateProfile(input)
     const state = load()
@@ -356,7 +378,7 @@ export const demoApi = {
     const state = load()
     const user = requireUser(state)
     const duplicate = state.restaurants.find(
-      (restaurant) => restaurant.name.trim().toLowerCase() === clean.name.toLowerCase() && restaurant.id !== id,
+      (restaurant) => restaurant.id !== id && sameRestaurantPlace(restaurant, clean),
     )
     if (duplicate) throw new AppError(`${duplicate.name} is already on the list. Open that place instead of adding it twice.`)
     const stamp = nowIso()
@@ -515,7 +537,7 @@ export const demoApi = {
     }
     if (clean.dishEntryId) {
       const dish = state.dishes.find((item) => item.id === clean.dishEntryId)
-      if (!dish || !canSeeDish(state, user.id, dish.userId)) throw new AppError('That dish is not available to recommend.')
+      if (!dish || dish.userId !== user.id) throw new AppError('You can only attach a dish you logged.')
     }
     const recommendation: Recommendation = {
       id: crypto.randomUUID(),
@@ -712,7 +734,7 @@ export const demoApi = {
     }
     if (clean.dishEntryId) {
       const dish = state.dishes.find((item) => item.id === clean.dishEntryId)
-      if (!dish || !canSeeDish(state, user.id, dish.userId)) throw new AppError('That dish is not available to recommend.')
+      if (!dish || dish.userId !== user.id) throw new AppError('You can only attach a dish you logged.')
     }
     const recommendation: GroupRecommendation = {
       id: crypto.randomUUID(),

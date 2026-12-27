@@ -1,5 +1,5 @@
 import { MapPin } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { messageFrom } from '../lib/errors'
 import { formatCityState } from '../lib/format'
 import { findNearbyRestaurants, formatDistance, type NearbySpot } from '../lib/nearby'
@@ -17,27 +17,37 @@ export function FindMePicker({
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [spots, setSpots] = useState<NearbySpot[]>([])
+  const lookupSeq = useRef(0)
+  const lookupAbort = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (autoStart) void onFindMe()
+    return () => {
+      lookupAbort.current?.abort()
+    }
     // Start once when the picker is opened from the Restaurants page shortcut.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart])
 
   async function onFindMe() {
+    lookupAbort.current?.abort()
+    const controller = new AbortController()
+    lookupAbort.current = controller
+    const seq = ++lookupSeq.current
     setOpen(true)
     setLoading(true)
     setError(null)
     setNote(null)
     try {
-      const result = await findNearbyRestaurants()
+      const result = await findNearbyRestaurants(controller.signal)
+      if (seq !== lookupSeq.current) return
       setSpots(result.spots)
       setNote(result.note)
     } catch (caught) {
+      if (seq !== lookupSeq.current) return
       setSpots([])
       setError(messageFrom(caught))
     } finally {
-      setLoading(false)
+      if (seq === lookupSeq.current) setLoading(false)
     }
   }
 

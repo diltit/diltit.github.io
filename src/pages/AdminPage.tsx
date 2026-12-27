@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { ConfirmModal, Modal } from '../components/Modal'
 import { EmptyState, Field, FormError } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
@@ -20,6 +20,8 @@ export function AdminPage() {
   const [loading, setLoading] = useState(true)
   const [rename, setRename] = useState<AdminGroupRow | null>(null)
   const [renameValue, setRenameValue] = useState('')
+  const [renameError, setRenameError] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState(false)
   const [confirm, setConfirm] = useState<{ title: string; body: string; confirmLabel: string; run: () => Promise<void> } | null>(null)
   usePageTitle('Admin')
 
@@ -40,13 +42,31 @@ export function AdminPage() {
   }, [user?.isAdmin])
 
   if (!user) return null
-  if (!user.isAdmin) return <Navigate to="/" replace />
+  if (!user.isAdmin) {
+    return (
+      <EmptyState
+        title="That page is for site admins."
+        body="You’re signed in, but this account cannot open the admin dashboard."
+        action={
+          <Link to="/" className="btn-primary">
+            Back home
+          </Link>
+        }
+      />
+    )
+  }
 
   async function run(action: () => Promise<void>, success: string) {
-    await action()
-    await data.refresh()
-    await load()
-    toast(success)
+    try {
+      await action()
+      await data.refresh()
+      await load()
+      toast(success)
+    } catch (caught) {
+      const message = messageFrom(caught)
+      setError(message)
+      throw caught instanceof Error ? caught : new Error(message)
+    }
   }
 
   return (
@@ -148,6 +168,7 @@ export function AdminPage() {
                     onClick={() => {
                       setRename(group)
                       setRenameValue(group.name)
+                      setRenameError(null)
                     }}
                   >
                     Rename
@@ -230,20 +251,26 @@ export function AdminPage() {
             className="sheet-form"
             onSubmit={(event) => {
               event.preventDefault()
-              void run(() => api.manageAdminGroup(rename.id, 'rename', renameValue), 'Group renamed').then(() => setRename(null))
+              setRenaming(true)
+              setRenameError(null)
+              void run(() => api.manageAdminGroup(rename.id, 'rename', renameValue), 'Group renamed')
+                .then(() => setRename(null))
+                .catch((caught: unknown) => setRenameError(messageFrom(caught)))
+                .finally(() => setRenaming(false))
             }}
           >
             <div className="sheet-body">
               <Field label="Name">
                 <input className="field" value={renameValue} onChange={(event) => setRenameValue(event.target.value)} maxLength={60} />
               </Field>
+              <FormError message={renameError} />
             </div>
             <div className="sheet-actions">
-              <button type="button" className="btn-secondary" onClick={() => setRename(null)}>
+              <button type="button" className="btn-secondary" onClick={() => setRename(null)} disabled={renaming}>
                 Cancel
               </button>
-              <button type="submit" className="btn-primary">
-                Save name
+              <button type="submit" className="btn-primary" disabled={renaming}>
+                {renaming ? 'Saving…' : 'Save name'}
               </button>
             </div>
           </form>

@@ -3,10 +3,14 @@ import { AppError } from './errors'
 const ACCEPTED = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const MAX_EDGE = 256
 const MAX_BYTES = 200 * 1024
+const MAX_SOURCE_BYTES = 8 * 1024 * 1024
 
 export function assertAvatarFile(file: File): void {
   if (!ACCEPTED.has(file.type)) {
     throw new AppError('Use a JPEG, PNG, or WebP photo.')
+  }
+  if (file.size > MAX_SOURCE_BYTES) {
+    throw new AppError('Use a photo smaller than 8 MB.')
   }
 }
 

@@ -7,7 +7,8 @@
 -- An existing database can run supabase/migrations/002_city_state_and_groups.sql,
 -- then supabase/migrations/003_avatars_and_discover.sql,
 -- then supabase/migrations/004_admin_and_group_guardrails.sql,
--- then supabase/migrations/005_friendship_membership_and_restaurant_guards.sql
+-- then supabase/migrations/005_friendship_membership_and_restaurant_guards.sql,
+-- then supabase/migrations/006_profile_privacy_and_data_guards.sql
 -- instead of starting over.
 
 create schema if not exists extensions;
@@ -105,8 +106,9 @@ begin
 end;
 $$;
 
--- Profiles are public to read (name, handle, color only — no email).
--- Email lives in auth.users and is never copied here.
+-- Signed-in people can read names, handles, colors, and photos. is_admin is not
+-- granted to the app. Anonymous clients cannot list profiles; sign-up uses
+-- handle_taken() instead. Email lives in auth.users and is never copied here.
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   display_name text not null,
@@ -120,7 +122,11 @@ create table if not exists public.profiles (
   constraint profiles_handle_unique unique (handle),
   constraint profiles_display_name_length check (char_length(btrim(display_name)) between 1 and 40),
   constraint profiles_avatar_color_format check (avatar_color ~ '^#[0-9A-Fa-f]{6}$'),
-  constraint profiles_avatar_url_length check (avatar_url is null or char_length(avatar_url) <= 2048)
+  constraint profiles_avatar_url_length check (avatar_url is null or char_length(avatar_url) <= 2048),
+  constraint profiles_avatar_url_storage check (
+    avatar_url is null
+    or avatar_url ~ '^https://[a-z0-9-]+\.supabase\.co/storage/v1/object/public/avatars/'
+  )
 );
 
 alter table public.profiles add column if not exists avatar_url text;
@@ -136,6 +142,18 @@ begin
       add constraint profiles_avatar_url_length check (avatar_url is null or char_length(avatar_url) <= 2048);
   end if;
 end $$;
+
+update public.profiles
+set avatar_url = null
+where avatar_url is not null
+  and avatar_url !~ '^https://[a-z0-9-]+\.supabase\.co/storage/v1/object/public/avatars/';
+
+alter table public.profiles drop constraint if exists profiles_avatar_url_storage;
+alter table public.profiles
+  add constraint profiles_avatar_url_storage check (
+    avatar_url is null
+    or avatar_url ~ '^https://[a-z0-9-]+\.supabase\.co/storage/v1/object/public/avatars/'
+  );
 
 -- Shared places. Dish logs stay personal; the restaurant record is the page friends gather on.
 create table if not exists public.restaurants (
@@ -321,6 +339,31 @@ create unique index if not exists want_to_try_unique_dish
 -- Lookup indexes for the screens the app actually loads, plus trigram indexes
 -- so a later server-side search does not have to scan the whole table.
 create index if not exists restaurants_created_by_idx on public.restaurants (created_by);
+create index if not exists restaurants_place_lookup_idx
+  on public.restaurants (
+    lower(btrim(name)),
+    lower(btrim(city)),
+    lower(btrim(state))
+  );
+
+do $$
+begin
+  if exists (
+    select 1
+    from public.restaurants
+    group by lower(btrim(name)), lower(btrim(city)), lower(btrim(state))
+    having count(*) > 1
+  ) then
+    raise notice 'Skipping restaurants_place_normalized_idx because duplicate name/city/state rows already exist.';
+  else
+    create unique index if not exists restaurants_place_normalized_idx
+      on public.restaurants (
+        lower(btrim(name)),
+        lower(btrim(city)),
+        lower(btrim(state))
+      );
+  end if;
+end $$;
 create index if not exists restaurants_name_trgm_idx on public.restaurants using gin (name extensions.gin_trgm_ops);
 create index if not exists restaurants_cuisine_idx on public.restaurants (lower(cuisine));
 create index if not exists restaurants_state_idx on public.restaurants (lower(state));
@@ -654,6 +697,20 @@ as $$
   );
 $$;
 
+create or replace function public.handle_taken(p_handle text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where handle = lower(regexp_replace(btrim(coalesce(p_handle, '')), '^@+', ''))
+  );
+$$;
+
 create or replace function private.user_is_admin(target uuid)
 returns boolean
 language sql
@@ -777,7 +834,7 @@ alter table public.group_recommendations enable row level security;
 drop policy if exists "Read profiles" on public.profiles;
 create policy "Read profiles"
   on public.profiles for select
-  to anon, authenticated
+  to authenticated
   using (true);
 
 drop policy if exists "Edit your profile" on public.profiles;
@@ -880,6 +937,15 @@ create policy "Recommend a dish to a friend"
   with check (
     from_user_id = (select auth.uid())
     and private.are_friends(from_user_id, to_user_id)
+    and (
+      dish_entry_id is null
+      or exists (
+        select 1
+        from public.dish_entries d
+        where d.id = dish_entry_id
+          and d.user_id = (select auth.uid())
+      )
+    )
   );
 
 drop policy if exists "Dismiss a recommendation" on public.recommendations;
@@ -1048,6 +1114,15 @@ create policy "Members recommend a dish to their group"
   with check (
     from_user_id = (select auth.uid())
     and (select private.is_approved_member(group_id))
+    and (
+      dish_entry_id is null
+      or exists (
+        select 1
+        from public.dish_entries d
+        where d.id = dish_entry_id
+          and d.user_id = (select auth.uid())
+      )
+    )
   );
 
 drop policy if exists "Remove a group recommendation" on public.group_recommendations;
@@ -1064,7 +1139,9 @@ grant usage on schema private to authenticated, service_role;
 
 grant usage on schema public to anon, authenticated;
 
-grant select on public.profiles to anon, authenticated;
+revoke select on public.profiles from anon, authenticated;
+grant select (id, display_name, handle, avatar_color, avatar_url, created_at, updated_at)
+  on public.profiles to authenticated;
 revoke update on public.profiles from authenticated;
 grant update (display_name, handle, avatar_color, avatar_url) on public.profiles to authenticated;
 
@@ -1116,6 +1193,9 @@ grant execute on function private.guard_restaurant_delete() to authenticated, se
 
 revoke all on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated, service_role;
+
+revoke all on function public.handle_taken(text) from public;
+grant execute on function public.handle_taken(text) to anon, authenticated, service_role;
 
 revoke all on function private.user_is_admin(uuid) from public, anon;
 grant execute on function private.user_is_admin(uuid) to authenticated, service_role;

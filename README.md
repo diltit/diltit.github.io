@@ -45,8 +45,11 @@ If the database was already created from an older copy of `schema.sql`, open the
 - `supabase/migrations/003_avatars_and_discover.sql` adds profile photos, the `avatars` storage bucket and its policies, and optional restaurant latitude and longitude. It does not delete existing rows.
 - `supabase/migrations/004_admin_and_group_guardrails.sql` adds site admins, group archive, a 5-group creation cap, duplicate-name protection, and the admin dashboard functions. It does not delete existing rows. After it runs, grant the first admin in the SQL editor with `update public.profiles set is_admin = true where handle = 'your_handle';`.
 - `supabase/migrations/005_friendship_membership_and_restaurant_guards.sql` freezes friendship parties, limits membership reads to people in the group, and blocks deleting a restaurant while other people still have logs there. It does not delete existing rows.
+- `supabase/migrations/006_profile_privacy_and_data_guards.sql` hides profiles from anonymous clients, keeps `is_admin` off the public column grants, treats the same restaurant name in two cities as different places, requires recommendation dish links to belong to the sender, and limits avatar URLs to this project’s storage bucket. It does not delete existing rows. If two restaurants already share a name, city, and state, the unique index is skipped.
 
 For a friend group that wants to sign in right away: open **Authentication → Providers → Email** and turn off **Confirm email**. If you leave it on, the app replaces the sign-up form with a confirmation screen and asks people to check their inbox before they can sign in.
+
+Password reset uses Supabase email. In **Authentication → URL Configuration**, add `https://diltit.github.io/reset-password` (and your local URL if you test it) as a redirect URL. The Sign in screen has **Forgot password?**.
 
 ### 3. Give the site the two keys, then rebuild
 
@@ -66,7 +69,7 @@ If the published site still says Demo Mode, the keys were empty when it was buil
 
 ## What you can do
 
-- Sign up, sign in, and sign out. Your profile has a name, a unique `@handle`, a color, and an optional photo.
+- Sign up, sign in, sign out, and reset a forgotten password. Your profile has a name, a unique `@handle`, a color, and an optional photo.
 - Add and edit restaurants (name, cuisine, city, state, a shared note) and search or filter them by city and state. Find Me looks up nearby spots and can save the pin. Older neighborhood notes stay in the database and still show until a city is added. You can delete a place you added only when nobody else has logged a dish, sent a recommendation, or saved a want-to-try there.
 - Log a dish: category, a Loved it / Liked it / Skip it verdict, an optional 1–5 rating, “Must order again”, notes, and the date.
 - Filter by restaurant, dish, cuisine, city, state, or verdict.
@@ -82,5 +85,7 @@ If the published site still says Demo Mode, the keys were empty when it was buil
 | --- | --- |
 | `npm run dev` | Start the local site |
 | `npm run typecheck` | Check TypeScript |
+| `npm run lint` | Lint the app |
+| `npm test` | Run unit tests |
 | `npm run build` | Typecheck and build the site into `dist/` |
 | `npm run preview` | Serve the built site locally |
