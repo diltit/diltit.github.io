@@ -126,11 +126,21 @@ export function validateProfile(input: ProfileInput): ProfileInput {
   return { displayName, handle, avatarColor: input.avatarColor }
 }
 
+export function validateEmail(email: string): string {
+  const clean = email.trim().toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new AppError('Enter a valid email address.')
+  return clean
+}
+
+export function validatePassword(password: string): string {
+  if (password.length < 6) throw new AppError('Use at least 6 characters for the password.')
+  if (password.length > 72) throw new AppError('That password is too long.')
+  return password
+}
+
 export function validateSignUp(input: SignUpInput): { email: string; displayName: string; handle: string } {
-  const email = input.email.trim().toLowerCase()
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError('Enter a valid email address.')
-  if (input.password.length < 6) throw new AppError('Use at least 6 characters for the password.')
-  if (input.password.length > 72) throw new AppError('That password is too long.')
+  const email = validateEmail(input.email)
+  validatePassword(input.password)
   const profile = validateProfile({
     displayName: input.displayName,
     handle: input.handle,

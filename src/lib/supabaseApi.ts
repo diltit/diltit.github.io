@@ -18,7 +18,9 @@ import { colorFromHandle } from './constants'
 import { AppError, friendlyError } from './errors'
 import { normalizeHandle } from './format'
 import { requireClient } from './supabaseClient'
-import { validateDish, validateGroup, validateGroupRecommendation, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
+import { escapeIlike, sameRestaurantPlace } from './restaurants'
+import { validateDish, validateEmail, validateGroup, validateGroupRecommendation, validatePassword, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
+import type { AuthChange, SnapshotPart } from '../types'
 
 interface ProfileRow {
   id: string
@@ -140,7 +142,7 @@ type BriefRestaurantRow = Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'city'
 
 const profileEmbed = 'id, display_name, handle, avatar_color, avatar_url'
 const restaurantColumns = 'id, created_by, name, cuisine, city, state, neighborhood, notes, latitude, longitude, created_at, updated_at'
-const profileColumns = 'id, display_name, handle, avatar_color, avatar_url, is_admin, created_at'
+const profileColumns = 'id, display_name, handle, avatar_color, avatar_url, created_at'
 const groupColumns = 'id, created_by, name, description, city, state, archived_at, created_at, updated_at'
 const briefRestaurantColumns = 'id, name, cuisine, city, state, neighborhood'
 
@@ -333,9 +335,9 @@ async function fetchAllRows<T>(
 
 async function currentUser(): Promise<{ id: string; email?: string }> {
   const client = requireClient()
-  const { data, error } = await client.auth.getSession()
+  const { data, error } = await client.auth.getUser()
   if (error) throw new AppError(friendlyError(error))
-  const user = data.session?.user
+  const user = data.user
   if (!user) throw new AppError('Please sign in again.')
   return { id: user.id, email: user.email }
 }
@@ -349,18 +351,37 @@ async function fetchProfile(userId: string, email?: string): Promise<Profile> {
       .eq('id', userId)
       .maybeSingle()
     if (error) throw new AppError(friendlyError(error))
-    if (data) return mapProfile(data as ProfileRow, email)
+    if (data) return mapOwnProfile(data as ProfileRow, email)
     await new Promise((resolve) => window.setTimeout(resolve, 250))
   }
   throw new AppError('You’re signed in, but your profile isn’t in the database yet. Run supabase/schema.sql in the Supabase SQL editor, then try again.')
 }
 
+async function assertOwnDish(dishEntryId: string | null, userId: string): Promise<void> {
+  if (!dishEntryId) return
+  const client = requireClient()
+  const { data, error } = await client.from('dish_entries').select('id, user_id').eq('id', dishEntryId).maybeSingle()
+  if (error) throw new AppError(friendlyError(error))
+  if (!data || data.user_id !== userId) throw new AppError('You can only attach a dish you logged.')
+}
+
+function wants(parts: SnapshotPart[] | undefined, part: SnapshotPart): boolean {
+  return !parts || parts.includes(part)
+}
+
+async function mapOwnProfile(row: ProfileRow, email?: string): Promise<Profile> {
+  const client = requireClient()
+  const admin = await client.rpc('is_admin')
+  if (admin.error) throw new AppError(friendlyError(admin.error))
+  return mapProfile({ ...row, is_admin: Boolean(admin.data) }, email)
+}
+
 export const supabaseApi = {
   async getSession() {
     const client = requireClient()
-    const { data, error } = await client.auth.getSession()
+    const { data, error } = await client.auth.getUser()
     if (error) throw new AppError(friendlyError(error))
-    const user = data.session?.user
+    const user = data.user
     if (!user) return null
     return fetchProfile(user.id, user.email)
   },
@@ -376,7 +397,7 @@ export const supabaseApi = {
   async signUp(input) {
     const clean = validateSignUp(input)
     const client = requireClient()
-    const existing = await client.from('profiles').select('id').eq('handle', clean.handle).maybeSingle()
+    const existing = await client.rpc('handle_taken', { p_handle: clean.handle })
     if (existing.error) throw new AppError(friendlyError(existing.error))
     if (existing.data) throw new AppError('That @handle is already taken.')
 
@@ -406,6 +427,44 @@ export const supabaseApi = {
     if (error) throw new AppError(friendlyError(error))
   },
 
+  async requestPasswordReset(email) {
+    const clean = validateEmail(email)
+    const client = requireClient()
+    const redirectTo = `${window.location.origin}/reset-password`
+    const { error } = await client.auth.resetPasswordForEmail(clean, { redirectTo })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async updatePassword(password) {
+    const clean = validatePassword(password)
+    const client = requireClient()
+    const { data, error } = await client.auth.updateUser({ password: clean })
+    if (error) throw new AppError(friendlyError(error))
+    if (!data.user) throw new AppError('Please sign in again.')
+    return fetchProfile(data.user.id, data.user.email)
+  },
+
+  subscribeAuth(listener) {
+    const client = requireClient()
+    const { data } = client.auth.onAuthStateChange((event, session) => {
+      const mapped: AuthChange['event'] | null =
+        event === 'SIGNED_IN'
+          ? 'signed_in'
+          : event === 'SIGNED_OUT'
+            ? 'signed_out'
+            : event === 'PASSWORD_RECOVERY'
+              ? 'password_recovery'
+              : event === 'TOKEN_REFRESHED'
+                ? 'token_refreshed'
+                : event === 'USER_UPDATED'
+                  ? 'user_updated'
+                  : null
+      if (!mapped) return
+      listener({ event: mapped, userId: session?.user.id ?? null })
+    })
+    return () => data.subscription.unsubscribe()
+  },
+
   async updateProfile(input) {
     const clean = validateProfile(input)
     const client = requireClient()
@@ -422,7 +481,7 @@ export const supabaseApi = {
       .maybeSingle()
     if (error) throw new AppError(friendlyError(error))
     if (!data) throw new AppError('Your profile could not be updated.')
-    return mapProfile(data as ProfileRow, me.email)
+    return mapOwnProfile(data as ProfileRow, me.email)
   },
 
   async uploadAvatar(image) {
@@ -456,7 +515,7 @@ export const supabaseApi = {
       .maybeSingle()
     if (error) throw new AppError(friendlyError(error))
     if (!data) throw new AppError('Your photo uploaded, but the profile could not be updated.')
-    return mapProfile(data as ProfileRow, me.email)
+    return mapOwnProfile(data as ProfileRow, me.email)
   },
 
   async removeAvatar() {
@@ -477,97 +536,113 @@ export const supabaseApi = {
       .maybeSingle()
     if (error) throw new AppError(friendlyError(error))
     if (!data) throw new AppError('Your photo could not be removed.')
-    return mapProfile(data as ProfileRow, me.email)
+    return mapOwnProfile(data as ProfileRow, me.email)
   },
 
-  async loadSnapshot() {
+  async loadSnapshot(parts) {
     const client = requireClient()
     await currentUser()
     const [restaurants, dishes, friendships, recommendations, wantToTry, groups, groupMembers, groupRecommendations] =
       await Promise.all([
-        fetchAllRows<RestaurantRow>((from, to) =>
-          client
-            .from('restaurants')
-            .select(`${restaurantColumns}, creator:profiles!restaurants_created_by_fkey (${profileEmbed})`)
-            .order('updated_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllRows<DishRow>((from, to) =>
-          client
-            .from('dish_entries')
-            .select(`
+        wants(parts, 'restaurants')
+          ? fetchAllRows<RestaurantRow>((from, to) =>
+              client
+                .from('restaurants')
+                .select(`${restaurantColumns}, creator:profiles!restaurants_created_by_fkey (${profileEmbed})`)
+                .order('updated_at', { ascending: false })
+                .order('id', { ascending: true })
+                .range(from, to),
+            )
+          : Promise.resolve([] as RestaurantRow[]),
+        wants(parts, 'dishes')
+          ? fetchAllRows<DishRow>((from, to) =>
+              client
+                .from('dish_entries')
+                .select(`
           id, user_id, restaurant_id, dish_name, category, verdict, rating, must_order_again, notes, tried_at, created_at, updated_at,
           author:profiles!dish_entries_user_id_fkey (${profileEmbed}),
           restaurant:restaurants!dish_entries_restaurant_id_fkey (${restaurantColumns})
         `)
-            .order('tried_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllRows<FriendshipRow>((from, to) =>
-          client
-            .from('friendships')
-            .select(`
+                .order('tried_at', { ascending: false })
+                .order('id', { ascending: true })
+                .range(from, to),
+            )
+          : Promise.resolve([] as DishRow[]),
+        wants(parts, 'friendships')
+          ? fetchAllRows<FriendshipRow>((from, to) =>
+              client
+                .from('friendships')
+                .select(`
           id, requester_id, addressee_id, status, created_at, updated_at,
           requester:profiles!friendships_requester_id_fkey (${profileEmbed}),
           addressee:profiles!friendships_addressee_id_fkey (${profileEmbed})
         `)
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllRows<RecommendationRow>((from, to) =>
-          client
-            .from('recommendations')
-            .select(`
+                .order('created_at', { ascending: false })
+                .order('id', { ascending: true })
+                .range(from, to),
+            )
+          : Promise.resolve([] as FriendshipRow[]),
+        wants(parts, 'recommendations')
+          ? fetchAllRows<RecommendationRow>((from, to) =>
+              client
+                .from('recommendations')
+                .select(`
           id, from_user_id, to_user_id, restaurant_id, dish_name, note, dish_entry_id, created_at,
           from_user:profiles!recommendations_from_user_id_fkey (${profileEmbed}),
           to_user:profiles!recommendations_to_user_id_fkey (${profileEmbed}),
           restaurant:restaurants!recommendations_restaurant_id_fkey (${briefRestaurantColumns})
         `)
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllRows<WantRow>((from, to) =>
-          client
-            .from('want_to_try')
-            .select(`
+                .order('created_at', { ascending: false })
+                .order('id', { ascending: true })
+                .range(from, to),
+            )
+          : Promise.resolve([] as RecommendationRow[]),
+        wants(parts, 'wantToTry')
+          ? fetchAllRows<WantRow>((from, to) =>
+              client
+                .from('want_to_try')
+                .select(`
           id, user_id, restaurant_id, dish_name, note, recommendation_id, created_at,
           restaurant:restaurants!want_to_try_restaurant_id_fkey (${briefRestaurantColumns})
         `)
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllRows<GroupRow>((from, to) =>
-          client
-            .from('groups')
-            .select(`${groupColumns}, creator:profiles!groups_created_by_fkey (${profileEmbed})`)
-            .order('name', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllRows<GroupMemberRow>((from, to) =>
-          client
-            .from('group_members')
-            .select(`id, group_id, user_id, role, status, created_at, updated_at, profile:profiles!group_members_user_id_fkey (${profileEmbed})`)
-            .order('id', { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllRows<GroupRecommendationRow>((from, to) =>
-          client
-            .from('group_recommendations')
-            .select(`
+                .order('created_at', { ascending: false })
+                .order('id', { ascending: true })
+                .range(from, to),
+            )
+          : Promise.resolve([] as WantRow[]),
+        wants(parts, 'groups')
+          ? fetchAllRows<GroupRow>((from, to) =>
+              client
+                .from('groups')
+                .select(`${groupColumns}, creator:profiles!groups_created_by_fkey (${profileEmbed})`)
+                .order('name', { ascending: true })
+                .order('id', { ascending: true })
+                .range(from, to),
+            )
+          : Promise.resolve([] as GroupRow[]),
+        wants(parts, 'groupMembers')
+          ? fetchAllRows<GroupMemberRow>((from, to) =>
+              client
+                .from('group_members')
+                .select(`id, group_id, user_id, role, status, created_at, updated_at, profile:profiles!group_members_user_id_fkey (${profileEmbed})`)
+                .order('id', { ascending: true })
+                .range(from, to),
+            )
+          : Promise.resolve([] as GroupMemberRow[]),
+        wants(parts, 'groupRecommendations')
+          ? fetchAllRows<GroupRecommendationRow>((from, to) =>
+              client
+                .from('group_recommendations')
+                .select(`
           id, group_id, from_user_id, restaurant_id, dish_name, note, dish_entry_id, created_at,
           from_user:profiles!group_recommendations_from_user_id_fkey (${profileEmbed}),
           restaurant:restaurants!group_recommendations_restaurant_id_fkey (${briefRestaurantColumns})
         `)
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(from, to),
-        ),
+                .order('created_at', { ascending: false })
+                .order('id', { ascending: true })
+                .range(from, to),
+            )
+          : Promise.resolve([] as GroupRecommendationRow[]),
       ])
     const snapshot: Snapshot = {
       restaurants: restaurants.map(mapRestaurant),
@@ -586,10 +661,13 @@ export const supabaseApi = {
     const clean = validateRestaurant(input)
     const client = requireClient()
     const me = await currentUser()
-    const duplicate = await client.from('restaurants').select('id, name')
+    const duplicate = await client
+      .from('restaurants')
+      .select('id, name, city, state')
+      .ilike('name', escapeIlike(clean.name))
     if (duplicate.error) throw new AppError(friendlyError(duplicate.error))
-    const clash = ((duplicate.data ?? []) as { id: string; name: string }[]).find(
-      (restaurant) => restaurant.name.trim().toLowerCase() === clean.name.toLowerCase() && restaurant.id !== id,
+    const clash = ((duplicate.data ?? []) as { id: string; name: string; city: string; state: string }[]).find(
+      (restaurant) => restaurant.id !== id && sameRestaurantPlace(restaurant, clean),
     )
     if (clash) throw new AppError(`${clash.name} is already on the list. Open that place instead of adding it twice.`)
 
@@ -717,6 +795,7 @@ export const supabaseApi = {
         (friendship.requester_id === clean.toUserId && friendship.addressee_id === me.id),
     )
     if (!friends) throw new AppError('You can only recommend a dish to a friend.')
+    await assertOwnDish(clean.dishEntryId, me.id)
     const { error } = await client.from('recommendations').insert({
       from_user_id: me.id,
       to_user_id: clean.toUserId,
@@ -897,6 +976,7 @@ export const supabaseApi = {
     const clean = validateGroupRecommendation(input)
     const client = requireClient()
     const me = await currentUser()
+    await assertOwnDish(clean.dishEntryId, me.id)
     const { error } = await client.from('group_recommendations').insert({
       group_id: clean.groupId,
       from_user_id: me.id,

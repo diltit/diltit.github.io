@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { firstName, formatDate, formatLongDate } from '../lib/format'
+import { homeNotebookStats } from '../lib/homeStats'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { DishEntry } from '../types'
 import { EmptyState, SectionHeading } from '../components/ui'
@@ -20,8 +21,7 @@ export function HomePage() {
 
   const mine = dishes.filter((dish) => dish.userId === user.id)
   const mustOrder = mine.filter((dish) => dish.mustOrderAgain)
-  const loved = dishes.filter((dish) => dish.verdict === 'loved').length
-  const must = dishes.filter((dish) => dish.mustOrderAgain).length
+  const { loved, must } = homeNotebookStats(dishes, user.id)
   const friendLoved = dishes.filter((dish) => dish.userId !== user.id && dish.verdict === 'loved').slice(0, 3)
   const recent = mine.slice(0, 4)
   const empty = mine.length === 0 && wantToTry.length === 0 && friendLoved.length === 0

@@ -9,16 +9,17 @@ import { cx } from '../lib/format'
 import { usePageTitle } from '../lib/usePageTitle'
 
 export function AuthPage() {
-  const { signIn, signUp } = useAuth()
-  const [mode, setMode] = useState<'in' | 'up'>('in')
+  const { signIn, signUp, requestPasswordReset } = useAuth()
+  const [mode, setMode] = useState<'in' | 'up' | 'reset'>('in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [handle, setHandle] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pendingEmail, setPendingEmail] = useState<string | null>(null)
+  const [resetSent, setResetSent] = useState(false)
   const [saving, setSaving] = useState(false)
-  usePageTitle(pendingEmail ? 'Check your email' : mode === 'in' ? 'Sign in' : 'Create account')
+  usePageTitle(pendingEmail ? 'Check your email' : resetSent ? 'Check your email' : mode === 'in' ? 'Sign in' : mode === 'reset' ? 'Reset password' : 'Create account')
 
   useEffect(() => {
     if (pendingEmail) window.scrollTo(0, 0)
@@ -59,7 +60,26 @@ export function AuthPage() {
         </div>
       ) : null}
 
-      {pendingEmail ? (
+      {resetSent ? (
+        <section className="card mt-6 space-y-4 p-5" data-testid="reset-email-screen">
+          <h2 className="text-3xl">Check your email</h2>
+          <p className="text-sm leading-relaxed text-muted">
+            If an account exists for <span className="font-semibold text-ink">{email.trim().toLowerCase()}</span>, we sent a reset link.
+            Open it to choose a new password.
+          </p>
+          <button
+            type="button"
+            className="btn-primary w-full"
+            onClick={() => {
+              setResetSent(false)
+              setMode('in')
+              setError(null)
+            }}
+          >
+            Back to Sign In
+          </button>
+        </section>
+      ) : pendingEmail ? (
         <section className="card mt-6 space-y-4 p-5" data-testid="confirm-email-screen">
           <h2 className="text-3xl">Check your email</h2>
           <p className="text-sm leading-relaxed text-muted">
@@ -102,6 +122,7 @@ export function AuthPage() {
         </section>
       ) : (
         <>
+      {mode !== 'reset' ? (
       <div className="mt-6 grid grid-cols-2 rounded-full bg-white p-1">
         <button type="button" className={cx('min-h-11 rounded-full text-sm font-semibold', mode === 'in' && 'bg-ember text-white')} aria-pressed={mode === 'in'} onClick={() => setMode('in')}>
           Sign in
@@ -110,6 +131,9 @@ export function AuthPage() {
           Create account
         </button>
       </div>
+      ) : (
+        <h2 className="mt-6 text-3xl">Reset password</h2>
+      )}
 
       <form
         className="mt-4 space-y-4"
@@ -119,11 +143,13 @@ export function AuthPage() {
           setSaving(true)
           setError(null)
           const action =
-            mode === 'in'
-              ? signIn(email, password)
-              : signUp({ email, password, displayName, handle }).then((result) => {
-                  if (result.needsConfirmation) setPendingEmail(email.trim().toLowerCase())
-                })
+            mode === 'reset'
+              ? requestPasswordReset(email).then(() => setResetSent(true))
+              : mode === 'in'
+                ? signIn(email, password)
+                : signUp({ email, password, displayName, handle }).then((result) => {
+                    if (result.needsConfirmation) setPendingEmail(email.trim().toLowerCase())
+                  })
           void action.catch((caught: unknown) => setError(messageFrom(caught))).finally(() => setSaving(false))
         }}
       >
@@ -148,6 +174,7 @@ export function AuthPage() {
         <Field label="Email">
           <input className="field" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" inputMode="email" />
         </Field>
+        {mode !== 'reset' ? (
         <Field label="Password" hint={mode === 'up' ? 'At least 6 characters.' : undefined}>
           <input
             className="field"
@@ -158,10 +185,42 @@ export function AuthPage() {
             minLength={6}
           />
         </Field>
+        ) : (
+          <p className="text-sm leading-relaxed text-muted">
+            {demoMode
+              ? 'Demo Mode does not send email. Every sample password is demo.'
+              : 'We’ll email a link that lets you choose a new password.'}
+          </p>
+        )}
         <FormError message={error} />
         <button type="submit" className="btn-primary w-full" disabled={saving}>
-          {saving ? 'Working…' : mode === 'in' ? 'Sign in' : 'Create account'}
+          {saving ? 'Working…' : mode === 'in' ? 'Sign in' : mode === 'reset' ? 'Send reset link' : 'Create account'}
         </button>
+        {mode === 'in' ? (
+          <button
+            type="button"
+            className="w-full text-sm font-semibold text-ember"
+            data-testid="forgot-password"
+            onClick={() => {
+              setMode('reset')
+              setError(null)
+            }}
+          >
+            Forgot password?
+          </button>
+        ) : null}
+        {mode === 'reset' ? (
+          <button
+            type="button"
+            className="w-full text-sm font-semibold text-ember"
+            onClick={() => {
+              setMode('in')
+              setError(null)
+            }}
+          >
+            Back to Sign in
+          </button>
+        ) : null}
       </form>
         </>
       )}

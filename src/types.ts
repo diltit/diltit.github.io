@@ -204,15 +204,25 @@ export interface SignUpResult {
   needsConfirmation: boolean
 }
 
+export type SnapshotPart = keyof Snapshot
+
+export type AuthChange = {
+  event: 'signed_in' | 'signed_out' | 'password_recovery' | 'token_refreshed' | 'user_updated'
+  userId: string | null
+}
+
 export interface AppApi {
   getSession(): Promise<Profile | null>
   signIn(email: string, password: string): Promise<Profile>
   signUp(input: SignUpInput): Promise<SignUpResult>
   signOut(): Promise<void>
+  requestPasswordReset(email: string): Promise<void>
+  updatePassword(password: string): Promise<Profile>
+  subscribeAuth?(listener: (change: AuthChange) => void): () => void
   updateProfile(input: ProfileInput): Promise<Profile>
   uploadAvatar(image: Blob): Promise<Profile>
   removeAvatar(): Promise<Profile>
-  loadSnapshot(): Promise<Snapshot>
+  loadSnapshot(parts?: SnapshotPart[]): Promise<Snapshot>
   saveRestaurant(input: RestaurantInput, id?: string): Promise<Restaurant>
   deleteRestaurant(id: string): Promise<void>
   saveDish(input: DishInput, id?: string): Promise<void>

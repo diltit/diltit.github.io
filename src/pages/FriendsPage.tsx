@@ -59,7 +59,7 @@ export function FriendsPage() {
           onClick={() => setParams({ tab: 'groups' })}
         >
           Groups
-          {data.adminJoinRequests.length > 0 ? ` (${data.adminJoinRequests.length})` : ''}
+          {data.adminJoinRequests.length > 0 ? ` · ${data.adminJoinRequests.length} request${data.adminJoinRequests.length === 1 ? '' : 's'}` : ''}
         </button>
       </div>
 

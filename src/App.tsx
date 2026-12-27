@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell, Layout } from './components/Layout'
 import { Mark } from './components/Mark'
@@ -7,16 +7,18 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import { DataProvider } from './context/DataContext'
 import { ToastProvider } from './context/ToastContext'
 import { AuthPage } from './pages/AuthPage'
-import { FriendsPage } from './pages/FriendsPage'
-import { GroupPage } from './pages/GroupPage'
-import { AdminPage } from './pages/AdminPage'
 import { HomePage } from './pages/HomePage'
-import { ProfilePage } from './pages/ProfilePage'
-import { RecommendationsPage } from './pages/RecommendationsPage'
-import { RestaurantPage } from './pages/RestaurantPage'
-import { RestaurantsPage } from './pages/RestaurantsPage'
+import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { SetupPage } from './pages/SetupPage'
 import { usePageTitle } from './lib/usePageTitle'
+
+const AdminPage = lazy(() => import('./pages/AdminPage').then((module) => ({ default: module.AdminPage })))
+const FriendsPage = lazy(() => import('./pages/FriendsPage').then((module) => ({ default: module.FriendsPage })))
+const GroupPage = lazy(() => import('./pages/GroupPage').then((module) => ({ default: module.GroupPage })))
+const ProfilePage = lazy(() => import('./pages/ProfilePage').then((module) => ({ default: module.ProfilePage })))
+const RecommendationsPage = lazy(() => import('./pages/RecommendationsPage').then((module) => ({ default: module.RecommendationsPage })))
+const RestaurantPage = lazy(() => import('./pages/RestaurantPage').then((module) => ({ default: module.RestaurantPage })))
+const RestaurantsPage = lazy(() => import('./pages/RestaurantsPage').then((module) => ({ default: module.RestaurantsPage })))
 
 export function App() {
   return (
@@ -56,10 +58,11 @@ function Gate() {
 }
 
 function AppRoutes() {
-  const { user } = useAuth()
+  const { user, recoveringPassword } = useAuth()
   return (
     <Routes>
-      <Route path="/signin" element={user ? <Navigate to="/" replace /> : <AuthPage />} />
+      <Route path="/signin" element={user && !recoveringPassword ? <Navigate to="/" replace /> : <AuthPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route
         path="/setup"
         element={
@@ -71,13 +74,62 @@ function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route element={<Layout />}>
           <Route path="/" element={<HomePage />} />
-          <Route path="/restaurants" element={<RestaurantsPage />} />
-          <Route path="/restaurants/:restaurantId" element={<RestaurantPage />} />
-          <Route path="/recommendations" element={<RecommendationsPage />} />
-          <Route path="/friends" element={<FriendsPage />} />
-          <Route path="/friends/groups/:groupId" element={<GroupPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/admin" element={<AdminPage />} />
+          <Route
+            path="/restaurants"
+            element={
+              <Suspense fallback={<p className="text-muted">Loading…</p>}>
+                <RestaurantsPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/restaurants/:restaurantId"
+            element={
+              <Suspense fallback={<p className="text-muted">Loading…</p>}>
+                <RestaurantPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/recommendations"
+            element={
+              <Suspense fallback={<p className="text-muted">Loading…</p>}>
+                <RecommendationsPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/friends"
+            element={
+              <Suspense fallback={<p className="text-muted">Loading…</p>}>
+                <FriendsPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/friends/groups/:groupId"
+            element={
+              <Suspense fallback={<p className="text-muted">Loading…</p>}>
+                <GroupPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <Suspense fallback={<p className="text-muted">Loading…</p>}>
+                <ProfilePage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <Suspense fallback={<p className="text-muted">Loading the dashboard…</p>}>
+                <AdminPage />
+              </Suspense>
+            }
+          />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>
@@ -86,7 +138,8 @@ function AppRoutes() {
 }
 
 function RequireAuth() {
-  const { user } = useAuth()
+  const { user, recoveringPassword } = useAuth()
+  if (recoveringPassword) return <Navigate to="/reset-password" replace />
   if (!user) return <Navigate to="/signin" replace />
   return <Outlet />
 }

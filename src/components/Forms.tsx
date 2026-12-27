@@ -5,6 +5,7 @@ import { CATEGORIES, US_STATES, VERDICTS } from '../lib/constants'
 import { messageFrom } from '../lib/errors'
 import { cx, todayISODate } from '../lib/format'
 import type { DishEntry, DishInput, GroupRecommendationInput, PublicProfile, RecommendationInput, Restaurant, RestaurantInput } from '../types'
+import { sameRestaurantPlace } from '../lib/restaurants'
 import { FindMePicker } from './FindMePicker'
 import { Field, FormError } from './ui'
 
@@ -32,7 +33,10 @@ export function RestaurantForm({
   const [saving, setSaving] = useState(false)
 
   const exact = restaurants.find(
-    (restaurant) => restaurant.id !== initial?.id && restaurant.name.trim().toLowerCase() === name.trim().toLowerCase() && name.trim(),
+    (restaurant) =>
+      restaurant.id !== initial?.id &&
+      Boolean(name.trim()) &&
+      sameRestaurantPlace(restaurant, { name, city, state: stateCode }),
   )
 
   return (

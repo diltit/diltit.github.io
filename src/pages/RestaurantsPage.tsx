@@ -10,6 +10,7 @@ import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
 import { CATEGORIES, US_STATES, VERDICTS } from '../lib/constants'
 import { restaurantMeta } from '../lib/format'
+import { indexDishesByRestaurant } from '../lib/dishesByRestaurant'
 import { cuisineOptions, isDirectoryMode, restaurantBlurb, searchFood, searchStateFromParams, type SearchState } from '../lib/search'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { PublicProfile, RestaurantInput } from '../types'
@@ -35,6 +36,7 @@ export function RestaurantsPage() {
     [filters, data.restaurants, data.dishes],
   )
   const cuisines = useMemo(() => cuisineOptions(data.restaurants), [data.restaurants])
+  const dishesByRestaurant = useMemo(() => indexDishesByRestaurant(data.dishes), [data.dishes])
 
   if (!user) return null
   if (!data.loaded) return <p className="text-muted">Loading your notebook…</p>
@@ -215,14 +217,14 @@ export function RestaurantsPage() {
         <section className="space-y-3">
           {!results.directory ? <h2>Places</h2> : null}
           {results.restaurants.map((restaurant) => {
-            const people = uniquePeople(data.dishes.filter((dish) => dish.restaurantId === restaurant.id).map((dish) => dish.author))
+            const people = uniquePeople((dishesByRestaurant.get(restaurant.id) ?? []).map((dish) => dish.author))
             return (
               <Link key={restaurant.id} to={`/restaurants/${restaurant.id}`} className="card block px-4 py-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h3 className="text-xl">{restaurant.name}</h3>
                     <p className="mt-1 text-sm text-muted">{restaurantMeta(restaurant)}</p>
-                    <p className="mt-2 text-sm">{restaurantBlurb(restaurant.id, data.dishes, user.id)}</p>
+                    <p className="mt-2 text-sm">{restaurantBlurb(restaurant.id, dishesByRestaurant.get(restaurant.id) ?? [], user.id)}</p>
                   </div>
                   {people.length > 0 ? (
                     <div className="flex -space-x-2">

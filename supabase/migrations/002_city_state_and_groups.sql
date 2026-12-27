@@ -2,6 +2,9 @@
 -- Run this entire file once in the Supabase SQL Editor on an existing database
 -- that was created from supabase/schema.sql.
 -- It is safe to run again. It does not delete restaurants, dishes, or neighborhood values.
+-- If later migrations have already been applied, the block at the end of this
+-- file restores the current group, membership, and profile rules so a re-run
+-- cannot reopen archived groups or anonymous profile dumps.
 
 create schema if not exists extensions;
 
@@ -552,3 +555,160 @@ grant execute on function private.guard_group_member() to authenticated, service
 
 revoke all on function private.freeze_group_owner() from public, anon;
 grant execute on function private.freeze_group_owner() to authenticated, service_role;
+
+-- Re-running this file on a database that already has 004–006 must not roll
+-- those rules backward. Restore the current helpers and policies when the
+-- later objects are present.
+do $$
+begin
+  if exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'groups'
+      and column_name = 'archived_at'
+  ) and exists (
+    select 1
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'is_admin'
+  ) then
+    execute $shares$
+      create or replace function private.shares_group(a uuid, b uuid)
+      returns boolean
+      language sql
+      stable
+      security definer
+      set search_path = ''
+      as $fn$
+        select a is not null
+          and b is not null
+          and a <> b
+          and (
+            a = (select auth.uid())
+            or b = (select auth.uid())
+          )
+          and exists (
+            select 1
+            from public.group_members mine
+            join public.group_members theirs on theirs.group_id = mine.group_id
+            join public.groups g on g.id = mine.group_id
+            where mine.user_id = (select auth.uid())
+              and mine.status = 'approved'
+              and theirs.status = 'approved'
+              and g.archived_at is null
+              and theirs.user_id = case
+                when a = (select auth.uid()) then b
+                else a
+              end
+          );
+      $fn$;
+    $shares$;
+
+    execute 'drop policy if exists "Read groups" on public.groups';
+    execute $policy$
+      create policy "Read groups"
+        on public.groups for select
+        to authenticated
+        using (
+          archived_at is null
+          or (select public.is_admin())
+          or created_by = (select auth.uid())
+          or (select private.is_approved_member(id))
+        )
+    $policy$;
+
+    execute 'drop policy if exists "Admins edit their group" on public.groups';
+    execute $policy$
+      create policy "Admins edit their group"
+        on public.groups for update
+        to authenticated
+        using (
+          (select private.is_group_admin(id))
+          or (select public.is_admin())
+        )
+        with check (
+          (select private.is_group_admin(id))
+          or (select public.is_admin())
+        )
+    $policy$;
+
+    execute 'drop policy if exists "Admins delete their group" on public.groups';
+    execute $policy$
+      create policy "Admins delete their group"
+        on public.groups for delete
+        to authenticated
+        using (
+          (select private.is_group_admin(id))
+          or (select public.is_admin())
+        )
+    $policy$;
+
+    execute 'drop policy if exists "Request to join a group" on public.group_members';
+    execute $policy$
+      create policy "Request to join a group"
+        on public.group_members for insert
+        to authenticated
+        with check (
+          user_id = (select auth.uid())
+          and role = 'member'
+          and status = 'pending'
+          and exists (
+            select 1
+            from public.groups g
+            where g.id = group_id
+              and g.archived_at is null
+          )
+        )
+    $policy$;
+  end if;
+
+  if exists (
+    select 1
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'is_admin'
+  ) then
+    execute 'drop policy if exists "Read memberships you can see" on public.group_members';
+    execute $policy$
+      create policy "Read memberships you can see"
+        on public.group_members for select
+        to authenticated
+        using (
+          user_id = (select auth.uid())
+          or (select public.is_admin())
+          or exists (
+            select 1
+            from public.groups g
+            where g.id = group_id
+              and g.created_by = (select auth.uid())
+          )
+          or (select private.is_group_admin(group_id))
+          or (
+            status = 'approved'
+            and (select private.is_approved_member(group_id))
+          )
+        )
+    $policy$;
+  end if;
+
+  if exists (
+    select 1
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'handle_taken'
+  ) then
+    execute 'drop policy if exists "Read profiles" on public.profiles';
+    execute $policy$
+      create policy "Read profiles"
+        on public.profiles for select
+        to authenticated
+        using (true)
+    $policy$;
+    execute 'revoke select on public.profiles from anon, authenticated';
+    execute 'grant select (id, display_name, handle, avatar_color, avatar_url, created_at, updated_at) on public.profiles to authenticated';
+  end if;
+end $$;

@@ -1,5 +1,5 @@
 import { MapPin } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
 import { Modal } from '../components/Modal'
@@ -30,10 +30,47 @@ export function DiscoverPanel() {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerCity, setPickerCity] = useState('')
   const [pickerState, setPickerState] = useState('')
+  const locateSeq = useRef(0)
+  const locateAbort = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      locateAbort.current?.abort()
+    }
+  }, [])
 
   const feed = useMemo(
-    () => (user ? buildDiscoverFeed(data, user.id, data.friends, data.myGroups) : []),
-    [data, user],
+    () =>
+      user
+        ? buildDiscoverFeed(
+            {
+              restaurants: data.restaurants,
+              dishes: data.dishes,
+              friendships: data.friendships,
+              recommendations: data.recommendations,
+              wantToTry: data.wantToTry,
+              groups: data.groups,
+              groupMembers: data.groupMembers,
+              groupRecommendations: data.groupRecommendations,
+            },
+            user.id,
+            data.friends,
+            data.myGroups,
+          )
+        : [],
+    [
+      data.restaurants,
+      data.dishes,
+      data.friendships,
+      data.recommendations,
+      data.wantToTry,
+      data.groups,
+      data.groupMembers,
+      data.groupRecommendations,
+      data.friends,
+      data.myGroups,
+      user,
+    ],
   )
 
   const cityMatch = discoverHasCityMatch(feed, city, stateCode)
@@ -55,6 +92,9 @@ export function DiscoverPanel() {
   }
 
   function clearLocation() {
+    locateAbort.current?.abort()
+    locateSeq.current += 1
+    setLocating(false)
     setPlace(null)
     setCity('')
     setStateCode('')
@@ -63,10 +103,15 @@ export function DiscoverPanel() {
   }
 
   async function onNearMe() {
+    locateAbort.current?.abort()
+    const controller = new AbortController()
+    locateAbort.current = controller
+    const seq = ++locateSeq.current
     setLocating(true)
     setLocationError(null)
     try {
-      const detected = await detectCurrentPlace()
+      const detected = await detectCurrentPlace(controller.signal)
+      if (seq !== locateSeq.current) return
       const hasCity = discoverHasCityMatch(feed, detected.city, detected.state)
       applyPlace(
         detected,
@@ -77,6 +122,7 @@ export function DiscoverPanel() {
             : `Showing places near ${detected.label}.`,
       )
     } catch (caught) {
+      if (seq !== locateSeq.current) return
       const message = messageFrom(caught)
       if (demoMode) {
         const hasCity = discoverHasCityMatch(feed, DEMO_NEAR_ME.city, DEMO_NEAR_ME.state)
@@ -91,7 +137,7 @@ export function DiscoverPanel() {
         setPickerOpen(true)
       }
     } finally {
-      setLocating(false)
+      if (seq === locateSeq.current) setLocating(false)
     }
   }
 
@@ -125,6 +171,9 @@ export function DiscoverPanel() {
             placeholder="City"
             value={city}
             onChange={(event) => {
+              locateAbort.current?.abort()
+              locateSeq.current += 1
+              setLocating(false)
               setCity(event.target.value)
               setPlace(null)
               setLocationNote(null)
@@ -139,6 +188,9 @@ export function DiscoverPanel() {
             aria-label="Filter Discover by state"
             value={stateCode}
             onChange={(event) => {
+              locateAbort.current?.abort()
+              locateSeq.current += 1
+              setLocating(false)
               setStateCode(event.target.value)
               setPlace(null)
               setLocationNote(null)

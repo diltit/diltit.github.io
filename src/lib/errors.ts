@@ -20,6 +20,9 @@ export function friendlyError(error: { message?: string; code?: string }): strin
     if (/groups_active_name_normalized/i.test(message) || /groups/i.test(message)) {
       return 'A group with that name already exists. Request to join it instead of creating another.'
     }
+    if (/restaurants_place_normalized/i.test(message)) {
+      return 'That place is already on the list. Open it instead of adding it twice.'
+    }
     return 'That’s already saved.'
   }
   if (/friendship parties cannot change/i.test(message)) return 'A friend request cannot be reassigned to someone else.'
