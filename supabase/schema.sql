@@ -6,7 +6,9 @@
 -- site admins, and group guardrails, plus the row rules below.
 -- An existing database can run supabase/migrations/002_city_state_and_groups.sql,
 -- then supabase/migrations/003_avatars_and_discover.sql,
--- then supabase/migrations/004_admin_and_group_guardrails.sql instead of starting over.
+-- then supabase/migrations/004_admin_and_group_guardrails.sql,
+-- then supabase/migrations/005_friendship_membership_and_restaurant_guards.sql
+-- instead of starting over.
 
 create schema if not exists extensions;
 
@@ -413,6 +415,25 @@ create trigger set_friendships_updated_at
   before update on public.friendships
   for each row execute function private.set_updated_at();
 
+create or replace function private.freeze_friendship_parties()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.requester_id is distinct from old.requester_id
+    or new.addressee_id is distinct from old.addressee_id then
+    raise exception 'friendship parties cannot change';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists freeze_friendship_parties on public.friendships;
+create trigger freeze_friendship_parties
+  before update on public.friendships
+  for each row execute function private.freeze_friendship_parties();
+
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
@@ -577,6 +598,46 @@ drop trigger if exists freeze_group_owner on public.groups;
 create trigger freeze_group_owner
   before update on public.groups
   for each row execute function private.freeze_group_owner();
+
+create or replace function private.guard_restaurant_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (
+    select 1
+    from public.dish_entries d
+    where d.restaurant_id = old.id
+      and d.user_id is distinct from old.created_by
+  ) or exists (
+    select 1
+    from public.recommendations r
+    where r.restaurant_id = old.id
+      and r.from_user_id is distinct from old.created_by
+      and r.to_user_id is distinct from old.created_by
+  ) or exists (
+    select 1
+    from public.want_to_try w
+    where w.restaurant_id = old.id
+      and w.user_id is distinct from old.created_by
+  ) or exists (
+    select 1
+    from public.group_recommendations g
+    where g.restaurant_id = old.id
+      and g.from_user_id is distinct from old.created_by
+  ) then
+    raise exception 'Other people still have dishes, recommendations, or saved items at this place';
+  end if;
+  return old;
+end;
+$$;
+
+drop trigger if exists guard_restaurant_delete on public.restaurants;
+create trigger guard_restaurant_delete
+  before delete on public.restaurants
+  for each row execute function private.guard_restaurant_delete();
 
 create or replace function public.is_admin()
 returns boolean
@@ -797,7 +858,7 @@ drop policy if exists "Accept a request sent to you" on public.friendships;
 create policy "Accept a request sent to you"
   on public.friendships for update
   to authenticated
-  using (addressee_id = (select auth.uid()))
+  using (addressee_id = (select auth.uid()) and status = 'pending')
   with check (addressee_id = (select auth.uid()) and status = 'accepted');
 
 drop policy if exists "Cancel decline or unfriend" on public.friendships;
@@ -900,9 +961,19 @@ create policy "Read memberships you can see"
   on public.group_members for select
   to authenticated
   using (
-    status = 'approved'
-    or user_id = (select auth.uid())
+    user_id = (select auth.uid())
+    or (select public.is_admin())
+    or exists (
+      select 1
+      from public.groups g
+      where g.id = group_id
+        and g.created_by = (select auth.uid())
+    )
     or (select private.is_group_admin(group_id))
+    or (
+      status = 'approved'
+      and (select private.is_approved_member(group_id))
+    )
   );
 
 drop policy if exists "Request to join a group" on public.group_members;
@@ -999,7 +1070,9 @@ grant update (display_name, handle, avatar_color, avatar_url) on public.profiles
 
 grant select, insert, update, delete on public.restaurants to authenticated;
 grant select, insert, update, delete on public.dish_entries to authenticated;
-grant select, insert, update, delete on public.friendships to authenticated;
+grant select, insert, delete on public.friendships to authenticated;
+revoke update on public.friendships from authenticated;
+grant update (status) on public.friendships to authenticated;
 grant select, insert, delete on public.recommendations to authenticated;
 grant select, insert, delete on public.want_to_try to authenticated;
 grant select, insert, update, delete on public.groups to authenticated, service_role;
@@ -1034,6 +1107,12 @@ grant execute on function private.guard_group_member() to authenticated, service
 
 revoke all on function private.freeze_group_owner() from public, anon;
 grant execute on function private.freeze_group_owner() to authenticated, service_role;
+
+revoke all on function private.freeze_friendship_parties() from public, anon;
+grant execute on function private.freeze_friendship_parties() to authenticated, service_role;
+
+revoke all on function private.guard_restaurant_delete() from public, anon;
+grant execute on function private.guard_restaurant_delete() to authenticated, service_role;
 
 revoke all on function public.is_admin() from public, anon;
 grant execute on function public.is_admin() to authenticated, service_role;

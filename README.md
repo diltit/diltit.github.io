@@ -44,6 +44,7 @@ If the database was already created from an older copy of `schema.sql`, open the
 - `supabase/migrations/002_city_state_and_groups.sql` adds city and state, groups, and the new row rules without deleting existing restaurants or the old neighborhood values.
 - `supabase/migrations/003_avatars_and_discover.sql` adds profile photos, the `avatars` storage bucket and its policies, and optional restaurant latitude and longitude. It does not delete existing rows.
 - `supabase/migrations/004_admin_and_group_guardrails.sql` adds site admins, group archive, a 5-group creation cap, duplicate-name protection, and the admin dashboard functions. It does not delete existing rows. After it runs, grant the first admin in the SQL editor with `update public.profiles set is_admin = true where handle = 'your_handle';`.
+- `supabase/migrations/005_friendship_membership_and_restaurant_guards.sql` freezes friendship parties, limits membership reads to people in the group, and blocks deleting a restaurant while other people still have logs there. It does not delete existing rows.
 
 For a friend group that wants to sign in right away: open **Authentication → Providers → Email** and turn off **Confirm email**. If you leave it on, the app replaces the sign-up form with a confirmation screen and asks people to check their inbox before they can sign in.
 
@@ -66,7 +67,7 @@ If the published site still says Demo Mode, the keys were empty when it was buil
 ## What you can do
 
 - Sign up, sign in, and sign out. Your profile has a name, a unique `@handle`, a color, and an optional photo.
-- Add and edit restaurants (name, cuisine, city, state, a shared note) and search or filter them by city and state. Find Me looks up nearby spots and can save the pin. Older neighborhood notes stay in the database and still show until a city is added.
+- Add and edit restaurants (name, cuisine, city, state, a shared note) and search or filter them by city and state. Find Me looks up nearby spots and can save the pin. Older neighborhood notes stay in the database and still show until a city is added. You can delete a place you added only when nobody else has logged a dish, sent a recommendation, or saved a want-to-try there.
 - Log a dish: category, a Loved it / Liked it / Skip it verdict, an optional 1–5 rating, “Must order again”, notes, and the date.
 - Filter by restaurant, dish, cuisine, city, state, or verdict.
 - Send a friend request by `@handle`, accept it, and see each other’s dishes on the restaurant page.

@@ -22,6 +22,10 @@ export function friendlyError(error: { message?: string; code?: string }): strin
     }
     return 'That’s already saved.'
   }
+  if (/friendship parties cannot change/i.test(message)) return 'A friend request cannot be reassigned to someone else.'
+  if (/Other people still have dishes/i.test(message)) {
+    return 'Other people still have dishes, recommendations, or saved items at this place. You can edit it, but you cannot delete it.'
+  }
   if (/at least one admin/i.test(message)) return 'A group needs at least one admin. Promote someone else first.'
   if (/at most 5 active groups/i.test(message)) return 'You can keep at most 5 active groups. Archive one before creating another.'
   if (/Admin access cannot be changed/i.test(message)) return 'Admin access cannot be changed from the app.'

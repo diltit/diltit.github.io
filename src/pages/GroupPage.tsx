@@ -213,23 +213,27 @@ export function GroupPage() {
 
       <section className="space-y-3">
         <h2>Members</h2>
-        {members.map((member) => (
-          <MemberRow
-            key={member.id}
-            member={member}
-            isAdmin={Boolean(isAdmin)}
-            isYou={member.userId === user.id}
-            onPromote={() => run(() => data.promoteGroupMember(member.id), `${member.profile?.displayName ?? 'Member'} is now an admin`)}
-            onRemove={() =>
-              setConfirm({
-                title: `Remove ${member.profile?.displayName ?? 'this member'}?`,
-                body: 'They can request to join again.',
-                confirmLabel: 'Remove',
-                run: () => data.removeGroupMember(member.id),
-              })
-            }
-          />
-        ))}
+        {members.length === 0 && !approved && !user.isAdmin && group.createdBy !== user.id ? (
+          <EmptyState title="Members stay inside the group." body="Join this group to see who belongs." />
+        ) : (
+          members.map((member) => (
+            <MemberRow
+              key={member.id}
+              member={member}
+              isAdmin={Boolean(isAdmin)}
+              isYou={member.userId === user.id}
+              onPromote={() => run(() => data.promoteGroupMember(member.id), `${member.profile?.displayName ?? 'Member'} is now an admin`)}
+              onRemove={() =>
+                setConfirm({
+                  title: `Remove ${member.profile?.displayName ?? 'this member'}?`,
+                  body: 'They can request to join again.',
+                  confirmLabel: 'Remove',
+                  run: () => data.removeGroupMember(member.id),
+                })
+              }
+            />
+          ))
+        )}
       </section>
 
       {approved ? (
