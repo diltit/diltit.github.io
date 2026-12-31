@@ -5,6 +5,8 @@ import { DishCard } from '../components/DishCard'
 import { DishForm, RecommendForm, RestaurantForm } from '../components/Forms'
 import { ConfirmModal, Modal } from '../components/Modal'
 import { Avatar } from '../components/Avatar'
+import { PersonName } from '../components/RankBadge'
+import { ThankYouPrompt } from '../components/ThankYouPrompt'
 import { EmptyState } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
@@ -14,7 +16,7 @@ import { restaurantMeta } from '../lib/format'
 import { verdictRank } from '../lib/format'
 import { isOnWantList } from '../lib/search'
 import { usePageTitle } from '../lib/usePageTitle'
-import type { DishEntry, DishInput, GroupRecommendationInput, PublicProfile, RecommendationInput, RestaurantInput } from '../types'
+import type { DishEntry, DishInput, DishSaveResult, GroupRecommendationInput, PublicProfile, RecMatch, RecommendationInput, RestaurantInput } from '../types'
 
 export function RestaurantPage() {
   const { restaurantId } = useParams()
@@ -27,6 +29,7 @@ export function RestaurantPage() {
   const [dishModal, setDishModal] = useState<{ dish?: DishEntry } | null>(null)
   const [recommend, setRecommend] = useState<{ dishName: string; dishId: string | null } | null>(null)
   const [confirm, setConfirm] = useState<{ title: string; body: string; confirmLabel: string; run: () => Promise<void> } | null>(null)
+  const [thankYou, setThankYou] = useState<DishSaveResult | null>(null)
   usePageTitle(restaurant?.name ?? 'Restaurant')
 
   if (!user) return null
@@ -62,9 +65,10 @@ export function RestaurantPage() {
 
   async function onSaveDish(input: DishInput) {
     const editingDish = dishModal?.dish
-    await data.saveDish({ ...input, restaurantId: restaurant?.id ?? input.restaurantId }, editingDish?.id)
+    const result = await data.saveDish({ ...input, restaurantId: restaurant?.id ?? input.restaurantId }, editingDish?.id)
     toast(editingDish ? 'Dish updated' : 'Dish logged')
     setDishModal(null)
+    if (!editingDish && (result.match || result.nearbyRecs.length > 0)) setThankYou(result)
   }
 
   async function onSend(input: RecommendationInput) {
@@ -136,6 +140,16 @@ export function RestaurantPage() {
               dish={dish}
               onEdit={() => setDishModal({ dish })}
               onRecommend={() => setRecommend({ dishName: dish.dishName, dishId: dish.id })}
+              onThank={
+                dish.recommenderId && !dish.thankedAt
+                  ? () => {
+                      void data
+                        .thankRecommender(dish.id)
+                        .then(() => toast('Thank-you sent'))
+                        .catch((error: unknown) => toast(messageFrom(error)))
+                    }
+                  : undefined
+              }
               onDelete={() =>
                 setConfirm({
                   title: `Delete ${dish.dishName}?`,
@@ -166,7 +180,7 @@ export function RestaurantPage() {
             <div key={group.profile.id} className="space-y-3">
               <p className="flex items-center gap-2 text-sm font-semibold">
                 <Avatar name={group.profile.displayName} color={group.profile.avatarColor} src={group.profile.avatarUrl} size="sm" />
-                {group.profile.displayName}
+                <PersonName name={group.profile.displayName} rank={group.profile.rank} />
                 <span className="font-normal text-muted">@{group.profile.handle}</span>
               </p>
               {group.dishes.map((dish) => (
@@ -228,6 +242,25 @@ export function RestaurantPage() {
             onCancel={() => setRecommend(null)}
           />
         </Modal>
+      ) : null}
+
+      {thankYou ? (
+        <ThankYouPrompt
+          result={thankYou}
+          people={[
+            ...data.friends,
+            ...data.groupMembers.map((member) => member.profile).filter((person): person is PublicProfile => Boolean(person)),
+          ]}
+          onThank={async (dishId) => {
+            await data.thankRecommender(dishId)
+            toast('Thank-you sent')
+          }}
+          onLink={async (dishId, match: RecMatch) => {
+            await data.linkDishRecommendation(dishId, match.kind, match.recommendationId)
+            setThankYou({ id: dishId, match, nearbyRecs: [] })
+          }}
+          onClose={() => setThankYou(null)}
+        />
       ) : null}
 
       {confirm ? (

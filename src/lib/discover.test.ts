@@ -86,6 +86,7 @@ const snapshot: Snapshot = {
   groups: [],
   groupMembers: [],
   groupRecommendations: [],
+  notifications: [],
 }
 
 const maya = { id: 'maya', displayName: 'Maya', handle: 'maya', avatarColor: '#000000', avatarUrl: null }

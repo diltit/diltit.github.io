@@ -46,6 +46,7 @@ If the database was already created from an older copy of `schema.sql`, open the
 - `supabase/migrations/004_admin_and_group_guardrails.sql` adds site admins, group archive, a group creation cap, duplicate-name protection, and the admin dashboard functions. It does not delete existing rows. After it runs, grant the first admin in the SQL editor with `update public.profiles set is_admin = true where handle = 'your_handle';`.
 - `supabase/migrations/007_group_cap_and_profile_grants.sql` raises the active-group creation cap to 10, flags admins when someone is near that limit, and revokes leftover anon privileges on `profiles` and other public tables.
 - `supabase/migrations/008_friend_invites_and_suggestions.sql` adds personal invite links and a friends-of-friends suggestion list. It does not delete existing rows. After it runs, add `https://diltit.github.io/invite/*` (and your local `/invite/*` URL if you test it) under **Authentication → URL Configuration** so email confirmation can return to an invite.
+- `supabase/migrations/009_ranks_rewards_and_notifications.sql` adds contribution points, food ranks, recommendation thank-yous, and in-app notifications. It backfills points from existing dishes, restaurants, and recommendations. It does not delete existing rows. Do not run it until this change is approved.
 - `supabase/migrations/005_friendship_membership_and_restaurant_guards.sql` freezes friendship parties, limits membership reads to people in the group, and blocks deleting a restaurant while other people still have logs there. It does not delete existing rows.
 - `supabase/migrations/006_profile_privacy_and_data_guards.sql` hides profiles from anonymous clients, keeps `is_admin` off the public column grants, treats the same restaurant name in two cities as different places, requires recommendation dish links to belong to the sender, and limits avatar URLs to this project’s storage bucket. It does not delete existing rows. If two restaurants already share a name, city, and state, the unique index is skipped.
 
@@ -80,6 +81,7 @@ If the published site still says Demo Mode, the keys were empty when it was buil
 - Site admins can open `/admin` for totals, recent signups, loved dishes, and group moderation.
 - Recommend a specific dish to a friend or to a group, read incoming and sent recommendations, and save one to a Want to Try list.
 - Open Discover on the Recs page to browse loved dishes and recommendations from friends and groups. Filter by city and state, or use Near Me to fill those filters from your current location.
+- Earn points for logging dishes, adding restaurants, and recommendations friends actually try. Ranks run from Taster to DILT Legend. A bell lists thank-yous, rank-ups, and friend news.
 
 ## Scripts
 

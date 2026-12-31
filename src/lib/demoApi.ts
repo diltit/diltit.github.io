@@ -1,4 +1,4 @@
-import type { AdminDashboard, AppApi, DishEntry, FoodGroup, Friendship, FriendSuggestion, GroupMember, GroupRecommendation, InviteAcceptResult, Profile, PublicProfile, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
+import type { AdminDashboard, AppApi, DishEntry, FoodGroup, Friendship, FriendSuggestion, GroupMember, GroupRecommendation, InviteAcceptResult, Profile, PublicProfile, RankId, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
 import { colorFromHandle } from './constants'
 import { AppError } from './errors'
 import { sameDishName } from './format'
@@ -6,6 +6,7 @@ import { blobToDataUrl } from './avatarImage'
 import { GROUP_CREATION_LIMIT, isActiveGroup, normalizeGroupName } from './groups'
 import { normalizeInviteToken, resolveInviteAccept } from './invites'
 import { sameRestaurantPlace } from './restaurants'
+import { demoMonthlyExplorers, dishSaveResult, recomputeDemoRewards, seedDemoNotifications } from './demoRewards'
 import { createSeed, DEMO_INVITE_TOKENS, type DemoState, type DemoUser } from './sampleData'
 import { peopleYouMayKnow } from './suggestions'
 import { validateDish, validateEmail, validateGroup, validateGroupRecommendation, validatePassword, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
@@ -41,32 +42,43 @@ function persist(state: DemoState): DemoState {
 }
 
 function migrateState(state: DemoState): DemoState {
-  let changed = false
   for (const user of state.users) {
     if (typeof user.isAdmin !== 'boolean') {
       user.isAdmin = user.id === '11111111-1111-4111-8111-111111111111'
-      changed = true
     }
   }
   for (const group of state.groups) {
     if (group.archivedAt === undefined) {
       group.archivedAt = null
-      changed = true
     }
   }
   if (!state.inviteTokens || typeof state.inviteTokens !== 'object') {
     state.inviteTokens = {}
-    changed = true
   }
   if (!state.dismissedSuggestions || typeof state.dismissedSuggestions !== 'object') {
     state.dismissedSuggestions = {}
-    changed = true
+  }
+  if (!Array.isArray(state.notifications)) {
+    state.notifications = []
+  }
+  for (const user of state.users) {
+    if (typeof user.points !== 'number') {
+      user.points = 0
+    }
+    if (user.rank === undefined) {
+      user.rank = null
+    }
+  }
+  for (const dish of state.dishes) {
+    if (dish.matchedRecommendationId === undefined) dish.matchedRecommendationId = null
+    if (dish.matchedGroupRecommendationId === undefined) dish.matchedGroupRecommendationId = null
+    if (dish.recommenderId === undefined) dish.recommenderId = null
+    if (dish.thankedAt === undefined) dish.thankedAt = null
   }
   const seed = createSeed()
   for (const user of seed.users) {
     if (!state.users.some((item) => item.id === user.id)) {
       state.users.push(user)
-      changed = true
     }
   }
   for (const friendship of seed.friendships) {
@@ -78,17 +90,17 @@ function migrateState(state: DemoState): DemoState {
       )
       if (!pairExists) {
         state.friendships.push(friendship)
-        changed = true
       }
     }
   }
   for (const user of state.users) {
     if (!normalizeInviteToken(state.inviteTokens[user.id])) {
       state.inviteTokens[user.id] = DEMO_INVITE_TOKENS[user.id] ?? randomInviteToken()
-      changed = true
     }
   }
-  return changed ? persist(state) : state
+  recomputeDemoRewards(state)
+  seedDemoNotifications(state)
+  return persist(state)
 }
 
 function isState(value: unknown): value is DemoState {
@@ -133,6 +145,8 @@ function toProfile(user: DemoUser): Profile {
     avatarUrl: user.avatarUrl ?? null,
     isAdmin: Boolean(user.isAdmin),
     createdAt: user.createdAt,
+    rank: user.rank,
+    points: user.points,
   }
 }
 
@@ -143,6 +157,8 @@ function toPublic(user: DemoUser): PublicProfile {
     handle: user.handle,
     avatarColor: user.avatarColor,
     avatarUrl: user.avatarUrl ?? null,
+    rank: user.rank,
+    points: user.points,
   }
 }
 
@@ -239,6 +255,7 @@ function buildSnapshot(state: DemoState, userId: string): Snapshot {
       ...dish,
       author: publicOf(users, dish.userId),
       restaurant: restaurantMap.get(dish.restaurantId),
+      recommender: dish.recommenderId ? publicOf(users, dish.recommenderId) : undefined,
     }))
     .sort((a, b) => b.triedAt.localeCompare(a.triedAt) || b.createdAt.localeCompare(a.createdAt))
 
@@ -296,7 +313,23 @@ function buildSnapshot(state: DemoState, userId: string): Snapshot {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
   restaurants.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  return { restaurants, dishes, friendships, recommendations, wantToTry, groups, groupMembers, groupRecommendations }
+  const notifications = state.notifications
+    .filter((item) => item.userId === userId)
+    .map((item) => ({
+      ...item,
+      actor: item.actorId ? publicOf(users, item.actorId) : undefined,
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  return { restaurants, dishes, friendships, recommendations, wantToTry, groups, groupMembers, groupRecommendations, notifications }
+}
+
+function previousRanks(state: DemoState): Map<string, RankId | null> {
+  return new Map(state.users.map((user) => [user.id, user.rank]))
+}
+
+function refreshRewards(state: DemoState, notifyRankUps = true) {
+  const ranks = previousRanks(state)
+  recomputeDemoRewards(state, { notifyRankUps, previousRanks: ranks })
 }
 
 function publicOf(users: Map<string, DemoUser>, id: string): PublicProfile | undefined {
@@ -357,6 +390,8 @@ export const demoApi = {
       avatarUrl: null,
       isAdmin: false,
       createdAt: nowIso(),
+      points: 0,
+      rank: null,
     }
     state.users.push(user)
     state.inviteTokens[user.id] = randomInviteToken()
@@ -417,6 +452,8 @@ export const demoApi = {
   async loadSnapshot() {
     const state = load()
     const user = requireUser(state)
+    refreshRewards(state, false)
+    persist(state)
     return buildSnapshot(state, user.id)
   },
 
@@ -459,6 +496,7 @@ export const demoApi = {
       updatedAt: stamp,
     }
     state.restaurants.push(restaurant)
+    refreshRewards(state)
     persist(state)
     return restaurant
   },
@@ -479,6 +517,7 @@ export const demoApi = {
     state.recommendations = state.recommendations.filter((recommendation) => recommendation.restaurantId !== id)
     state.wantToTry = state.wantToTry.filter((item) => item.restaurantId !== id)
     state.groupRecommendations = state.groupRecommendations.filter((item) => item.restaurantId !== id)
+    refreshRewards(state, false)
     persist(state)
   },
 
@@ -494,18 +533,42 @@ export const demoApi = {
       const existing = state.dishes.find((dish) => dish.id === id)
       if (!existing || existing.userId !== user.id) throw new AppError('You can only edit a dish you logged.')
       Object.assign(existing, clean, { updatedAt: stamp })
+      refreshRewards(state)
       persist(state)
-      return
+      return { id: existing.id, match: null, nearbyRecs: [] }
     }
     const dish: DishEntry = {
       id: crypto.randomUUID(),
       userId: user.id,
       ...clean,
+      matchedRecommendationId: null,
+      matchedGroupRecommendationId: null,
+      recommenderId: null,
+      thankedAt: null,
       createdAt: stamp,
       updatedAt: stamp,
     }
     state.dishes.push(dish)
+    refreshRewards(state)
+    const saved = state.dishes.find((item) => item.id === dish.id) ?? dish
+    if (saved.recommenderId) {
+      const recommender = state.users.find((item) => item.id === saved.recommenderId)
+      const verb = saved.verdict === 'loved' ? 'loved it' : saved.verdict === 'liked' ? 'liked it' : 'tried it'
+      state.notifications.unshift({
+        id: crypto.randomUUID(),
+        userId: saved.recommenderId,
+        kind: 'rec_tried',
+        title: `${user.displayName} tried your ${saved.dishName} and ${verb}`,
+        body: '',
+        actorId: user.id,
+        payload: { dish_entry_id: saved.id, restaurant_id: saved.restaurantId, dish_name: saved.dishName, verdict: saved.verdict },
+        readAt: null,
+        createdAt: stamp,
+      })
+      void recommender
+    }
     persist(state)
+    return dishSaveResult(state, saved)
   },
 
   async deleteDish(id) {
@@ -515,6 +578,7 @@ export const demoApi = {
     if (!existing) return
     if (existing.userId !== user.id) throw new AppError('You can only delete a dish you logged.')
     state.dishes = state.dishes.filter((dish) => dish.id !== id)
+    refreshRewards(state, false)
     for (const recommendation of state.recommendations) {
       if (recommendation.dishEntryId === id) recommendation.dishEntryId = null
     }
@@ -605,6 +669,17 @@ export const demoApi = {
       }
     }
     if (result.status === 'requested' && result.inviter) {
+      state.notifications.unshift({
+        id: crypto.randomUUID(),
+        userId: result.inviter.id,
+        kind: 'invite_accepted',
+        title: `${user.displayName} used your invite link`,
+        body: 'They sent you a friend request.',
+        actorId: user.id,
+        payload: { from_user_id: user.id },
+        readAt: null,
+        createdAt: nowIso(),
+      })
       const stamp = nowIso()
       state.friendships.push({
         id: crypto.randomUUID(),
@@ -650,6 +725,17 @@ export const demoApi = {
     }
     friendship.status = 'accepted'
     friendship.updatedAt = nowIso()
+    state.notifications.unshift({
+      id: crypto.randomUUID(),
+      userId: friendship.requesterId,
+      kind: 'friend_accepted',
+      title: `${user.displayName} accepted your friend request`,
+      body: '',
+      actorId: user.id,
+      payload: { friendship_id: friendship.id },
+      readAt: null,
+      createdAt: nowIso(),
+    })
     persist(state)
   },
 
@@ -688,6 +774,7 @@ export const demoApi = {
       createdAt: nowIso(),
     }
     state.recommendations.push(recommendation)
+    refreshRewards(state)
     persist(state)
   },
 
@@ -823,6 +910,20 @@ export const demoApi = {
     member.status = decision
     member.role = 'member'
     member.updatedAt = nowIso()
+    if (decision === 'approved') {
+      const group = state.groups.find((item) => item.id === member.groupId)
+      state.notifications.unshift({
+        id: crypto.randomUUID(),
+        userId: member.userId,
+        kind: 'group_join_accepted',
+        title: `You joined ${group?.name ?? 'a group'}`,
+        body: '',
+        actorId: user.id,
+        payload: { group_id: member.groupId },
+        readAt: null,
+        createdAt: nowIso(),
+      })
+    }
     persist(state)
   },
 
@@ -885,6 +986,7 @@ export const demoApi = {
       createdAt: nowIso(),
     }
     state.groupRecommendations.push(recommendation)
+    refreshRewards(state)
     persist(state)
   },
 
@@ -976,6 +1078,78 @@ export const demoApi = {
       return
     }
     throw new AppError('Pick rename, archive, unarchive, or delete.')
+  },
+
+  async linkDishRecommendation(dishId, kind, recommendationId) {
+    const state = load()
+    const user = requireUser(state)
+    const dish = state.dishes.find((item) => item.id === dishId && item.userId === user.id)
+    if (!dish) throw new AppError('You can only link a dish you logged.')
+    if (dish.recommenderId) throw new AppError('This dish is already linked to a recommendation.')
+    if (kind === 'direct') {
+      const rec = state.recommendations.find((item) => item.id === recommendationId && item.toUserId === user.id)
+      if (!rec || rec.restaurantId !== dish.restaurantId) throw new AppError('That recommendation does not match this dish’s restaurant.')
+      dish.matchedRecommendationId = rec.id
+      dish.matchedGroupRecommendationId = null
+      dish.recommenderId = rec.fromUserId
+    } else {
+      const rec = state.groupRecommendations.find((item) => item.id === recommendationId)
+      if (!rec || rec.restaurantId !== dish.restaurantId) throw new AppError('That recommendation does not match this dish’s restaurant.')
+      dish.matchedRecommendationId = null
+      dish.matchedGroupRecommendationId = rec.id
+      dish.recommenderId = rec.fromUserId
+    }
+    refreshRewards(state)
+    persist(state)
+  },
+
+  async thankRecommender(dishId) {
+    const state = load()
+    const user = requireUser(state)
+    const dish = state.dishes.find((item) => item.id === dishId && item.userId === user.id)
+    if (!dish) throw new AppError('You can only thank someone for a dish you logged.')
+    if (!dish.recommenderId) throw new AppError('This dish is not linked to a recommendation.')
+    if (dish.thankedAt) return
+    dish.thankedAt = nowIso()
+    state.notifications.unshift({
+      id: crypto.randomUUID(),
+      userId: dish.recommenderId,
+      kind: 'kudos',
+      title: `${user.displayName} thanked you for ${dish.dishName}`,
+      body: '',
+      actorId: user.id,
+      payload: { dish_entry_id: dish.id, restaurant_id: dish.restaurantId, dish_name: dish.dishName },
+      readAt: null,
+      createdAt: dish.thankedAt,
+    })
+    refreshRewards(state)
+    persist(state)
+  },
+
+  async markNotificationRead(id) {
+    const state = load()
+    const user = requireUser(state)
+    const item = state.notifications.find((note) => note.id === id && note.userId === user.id)
+    if (item && !item.readAt) item.readAt = nowIso()
+    persist(state)
+  },
+
+  async markAllNotificationsRead() {
+    const state = load()
+    const user = requireUser(state)
+    const stamp = nowIso()
+    for (const item of state.notifications) {
+      if (item.userId === user.id && !item.readAt) item.readAt = stamp
+    }
+    persist(state)
+  },
+
+  async listMonthlyExplorers() {
+    const state = load()
+    const user = requireUser(state)
+    refreshRewards(state, false)
+    persist(state)
+    return demoMonthlyExplorers(state, user.id)
   },
 
   async resetDemo() {

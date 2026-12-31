@@ -1,5 +1,6 @@
-import type { DishEntry, FoodGroup, Friendship, GroupMember, GroupRecommendation, Recommendation, Restaurant, WantToTry } from '../types'
+import type { AppNotification, DishEntry, FoodGroup, Friendship, GroupMember, GroupRecommendation, RankId, Recommendation, Restaurant, WantToTry } from '../types'
 import { demoAvatarDataUrl } from './demoAvatars'
+import { recomputeDemoRewards, seedDemoNotifications } from './demoRewards'
 import { daysAgoISODate, daysAgoTimestamp } from './format'
 
 export interface DemoUser {
@@ -12,6 +13,8 @@ export interface DemoUser {
   avatarUrl: string | null
   isAdmin: boolean
   createdAt: string
+  points: number
+  rank: RankId | null
 }
 
 export interface DemoState {
@@ -27,6 +30,7 @@ export interface DemoState {
   groupRecommendations: GroupRecommendation[]
   inviteTokens: Record<string, string>
   dismissedSuggestions: Record<string, string[]>
+  notifications: AppNotification[]
 }
 
 const EDDIE = '11111111-1111-4111-8111-111111111111'
@@ -84,6 +88,13 @@ const NOODLE = 'ffffffff-ffff-4fff-8fff-fffffffffff3'
 export const DEMO_EDDIE_ID = EDDIE
 
 export function createSeed(): DemoState {
+  const state = buildSeed()
+  recomputeDemoRewards(state)
+  seedDemoNotifications(state)
+  return state
+}
+
+function buildSeed(): DemoState {
   const users: DemoUser[] = [
     user(EDDIE, 'eddie@demo.local', 'Eddie', 'eddie', '#9E3F22', 40, null, true),
     user(MAYA, 'maya@demo.local', 'Maya Chen', 'maya', '#2C5A38', 50, demoAvatarDataUrl('MC', '#2C5A38', '#E5F0E6')),
@@ -233,6 +244,7 @@ export function createSeed(): DemoState {
     groupRecommendations,
     inviteTokens: { ...DEMO_INVITE_TOKENS },
     dismissedSuggestions: {},
+    notifications: [],
   }
 }
 
@@ -256,6 +268,8 @@ function user(
     avatarUrl,
     isAdmin,
     createdAt: daysAgoTimestamp(daysAgo),
+    points: 0,
+    rank: null,
   }
 }
 

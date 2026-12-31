@@ -3,6 +3,14 @@ export type Category = 'appetizer' | 'main' | 'side' | 'dessert' | 'drink'
 export type FriendshipStatus = 'pending' | 'accepted'
 export type GroupRole = 'admin' | 'member'
 export type GroupMemberStatus = 'pending' | 'approved' | 'declined'
+export type RankId = 'Taster' | 'Regular' | 'Foodie' | 'Connoisseur' | 'Critic' | 'DILT Legend'
+export type NotificationKind =
+  | 'rec_tried'
+  | 'kudos'
+  | 'rank_up'
+  | 'friend_accepted'
+  | 'invite_accepted'
+  | 'group_join_accepted'
 
 export interface PublicProfile {
   id: string
@@ -10,6 +18,8 @@ export interface PublicProfile {
   handle: string
   avatarColor: string
   avatarUrl: string | null
+  rank?: RankId | null
+  points?: number
 }
 
 export interface Profile extends PublicProfile {
@@ -47,8 +57,52 @@ export interface DishEntry {
   triedAt: string
   createdAt: string
   updatedAt: string
+  matchedRecommendationId?: string | null
+  matchedGroupRecommendationId?: string | null
+  recommenderId?: string | null
+  thankedAt?: string | null
   author?: PublicProfile
   restaurant?: Restaurant
+  recommender?: PublicProfile
+}
+
+export interface RecMatch {
+  kind: 'direct' | 'group'
+  recommendationId: string
+  recommenderId: string
+  dishName: string
+  restaurantId: string
+  createdAt: string
+}
+
+export interface DishSaveResult {
+  id: string
+  match: RecMatch | null
+  nearbyRecs: RecMatch[]
+}
+
+export interface AppNotification {
+  id: string
+  userId: string
+  kind: NotificationKind
+  title: string
+  body: string
+  actorId: string | null
+  payload: Record<string, unknown>
+  readAt: string | null
+  createdAt: string
+  actor?: PublicProfile
+}
+
+export interface ExplorerStanding {
+  userId: string
+  displayName: string
+  handle: string
+  avatarColor: string
+  avatarUrl: string | null
+  rank: RankId | null
+  points: number
+  newSpots: number
 }
 
 export interface Friendship {
@@ -150,6 +204,7 @@ export interface Snapshot {
   groups: FoodGroup[]
   groupMembers: GroupMember[]
   groupRecommendations: GroupRecommendation[]
+  notifications: AppNotification[]
 }
 
 export interface RestaurantInput {
@@ -242,7 +297,12 @@ export interface AppApi {
   loadSnapshot(parts?: SnapshotPart[]): Promise<Snapshot>
   saveRestaurant(input: RestaurantInput, id?: string): Promise<Restaurant>
   deleteRestaurant(id: string): Promise<void>
-  saveDish(input: DishInput, id?: string): Promise<void>
+  saveDish(input: DishInput, id?: string): Promise<DishSaveResult>
+  linkDishRecommendation(dishId: string, kind: 'direct' | 'group', recommendationId: string): Promise<void>
+  thankRecommender(dishId: string): Promise<void>
+  markNotificationRead(id: string): Promise<void>
+  markAllNotificationsRead(): Promise<void>
+  listMonthlyExplorers(): Promise<ExplorerStanding[]>
   deleteDish(id: string): Promise<void>
   sendFriendRequest(handle: string): Promise<void>
   sendFriendRequestToUser(userId: string): Promise<void>
@@ -353,4 +413,5 @@ export const emptySnapshot: Snapshot = {
   groups: [],
   groupMembers: [],
   groupRecommendations: [],
+  notifications: [],
 }

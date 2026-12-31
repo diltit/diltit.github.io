@@ -2,6 +2,7 @@ import { MapPin } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
+import { PersonName } from '../components/RankBadge'
 import { Modal } from '../components/Modal'
 import { Chip, EmptyState, Field, FormError } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
@@ -55,6 +56,7 @@ export function DiscoverPanel() {
               groups: data.groups,
               groupMembers: data.groupMembers,
               groupRecommendations: data.groupRecommendations,
+              notifications: [],
             },
             user.id,
             data.friends,
@@ -340,7 +342,7 @@ export function DiscoverPanel() {
                         <div className="min-w-0 flex-1">
                           <p className="font-semibold">{endorsement.dishName}</p>
                           <p className="mt-1 text-sm text-muted">
-                            {endorsement.person.displayName}{' '}
+                            <PersonName name={endorsement.person.displayName} rank={endorsement.person.rank} />{' '}
                             {endorsement.kind === 'recommended'
                               ? 'recommended this'
                               : endorsement.kind === 'loved'
