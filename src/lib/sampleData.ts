@@ -25,6 +25,8 @@ export interface DemoState {
   groups: FoodGroup[]
   groupMembers: GroupMember[]
   groupRecommendations: GroupRecommendation[]
+  inviteTokens: Record<string, string>
+  dismissedSuggestions: Record<string, string[]>
 }
 
 const EDDIE = '11111111-1111-4111-8111-111111111111'
@@ -32,6 +34,18 @@ const MAYA = '22222222-2222-4222-8222-222222222222'
 const JORDAN = '33333333-3333-4333-8333-333333333333'
 const SAM = '44444444-4444-4444-8444-444444444444'
 const PRIYA = '55555555-5555-4555-8555-555555555555'
+const RILEY = '66666666-6666-4666-8666-666666666666'
+const CASEY = '77777777-7777-4777-8777-777777777777'
+
+export const DEMO_INVITE_TOKENS: Record<string, string> = {
+  [EDDIE]: '7c3e9a1f0b8d4e26c5a9173f8e2d0b4a6c91',
+  [MAYA]: '4f8a2c1e9d0b7a3651e4c8f2a9d0b3e7c156',
+  [JORDAN]: '91b0c4d7e2a5386f0c1d9e4b7a2f6083c5d1',
+  [SAM]: '2d6e8a0c4f1b3957d8e0a2c4f6b8d0e2a4c6',
+  [PRIYA]: '8a1c3e5f7092b4d6e8f0a2c4d6e8f0a2c4d6',
+  [RILEY]: '5b7d9f1a3c5e7092b4d6f8a0c2e4f6a8b0d2',
+  [CASEY]: '0c2e4a6c8e0f2a4c6e8f0a2c4e6f8a0c2e4f',
+}
 
 const OSTERIA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
 const LANTERN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'
@@ -76,6 +90,8 @@ export function createSeed(): DemoState {
     user(JORDAN, 'jordan@demo.local', 'Jordan Hale', 'jordan', '#2C4564', 48, demoAvatarDataUrl('JH', '#2C4564', '#F6F0E6')),
     user(SAM, 'sam@demo.local', 'Sam Okonkwo', 'sam', '#A85A12', 36),
     user(PRIYA, 'priya@demo.local', 'Priya Shah', 'priya', '#593E66', 4),
+    user(RILEY, 'riley@demo.local', 'Riley Cho', 'riley', '#3D5A4C', 18),
+    user(CASEY, 'casey@demo.local', 'Casey Nguyen', 'casey', '#6B3A4A', 11),
   ]
 
   const restaurants: Restaurant[] = [
@@ -113,6 +129,9 @@ export function createSeed(): DemoState {
     bond('eeeeeeee-eeee-4eee-8eee-eeeeeeeeee05', SAM, MAYA, 'accepted', 22),
     bond('eeeeeeee-eeee-4eee-8eee-eeeeeeeeee06', JORDAN, SAM, 'accepted', 16),
     bond('eeeeeeee-eeee-4eee-8eee-eeeeeeeeee07', PRIYA, EDDIE, 'pending', 1),
+    bond('eeeeeeee-eeee-4eee-8eee-eeeeeeeeee08', MAYA, RILEY, 'accepted', 14),
+    bond('eeeeeeee-eeee-4eee-8eee-eeeeeeeeee09', JORDAN, RILEY, 'accepted', 12),
+    bond('eeeeeeee-eeee-4eee-8eee-eeeeeeeeee10', SAM, CASEY, 'accepted', 9),
   ]
 
   const recommendations: Recommendation[] = [
@@ -212,6 +231,8 @@ export function createSeed(): DemoState {
     groups,
     groupMembers,
     groupRecommendations,
+    inviteTokens: { ...DEMO_INVITE_TOKENS },
+    dismissedSuggestions: {},
   }
 }
 

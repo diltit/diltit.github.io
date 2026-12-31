@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
+import { InviteShareCard } from '../components/InviteShareCard'
 import { ConfirmModal } from '../components/Modal'
 import { Field, FormError } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
@@ -165,6 +166,7 @@ export function ProfilePage() {
           {saving ? 'Saving…' : 'Save profile'}
         </button>
       </form>
+      <InviteShareCard />
       {demoMode ? <p className="text-sm text-muted">Demo Mode keeps this profile and photo in this browser only.</p> : null}
       {user.isAdmin ? (
         <Link to="/admin" className="btn-secondary inline-flex" data-testid="profile-admin-link">

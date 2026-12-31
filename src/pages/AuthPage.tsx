@@ -1,16 +1,22 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Mark } from '../components/Mark'
 import { Field, FormError } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { api } from '../lib/api'
 import { demoMode } from '../lib/config'
 import { messageFrom } from '../lib/errors'
+import { normalizeInviteToken, writePendingInvite } from '../lib/invites'
+import type { PublicProfile } from '../types'
 import { cx } from '../lib/format'
 import { usePageTitle } from '../lib/usePageTitle'
 
 export function AuthPage() {
   const { signIn, signUp, requestPasswordReset } = useAuth()
-  const [mode, setMode] = useState<'in' | 'up' | 'reset'>('in')
+  const [params] = useSearchParams()
+  const inviteToken = normalizeInviteToken(params.get('invite'))
+  const [mode, setMode] = useState<'in' | 'up' | 'reset'>(params.get('mode') === 'up' ? 'up' : 'in')
+  const [inviter, setInviter] = useState<PublicProfile | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -25,6 +31,18 @@ export function AuthPage() {
     if (pendingEmail) window.scrollTo(0, 0)
   }, [pendingEmail])
 
+  useEffect(() => {
+    if (!inviteToken) return
+    writePendingInvite(inviteToken)
+    let cancelled = false
+    void api.lookupFriendInvite(inviteToken).then((profile) => {
+      if (!cancelled) setInviter(profile)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [inviteToken])
+
   return (
     <div className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-5 py-10">
       <div className="flex flex-col items-start">
@@ -34,6 +52,13 @@ export function AuthPage() {
       </div>
       <h1 className="mt-5 text-4xl sm:text-5xl">Remember the dish, not just the place.</h1>
       <p className="mt-3 text-muted">A pocket notebook for the meals worth repeating — and the ones to skip next time.</p>
+      {inviter ? (
+        <p className="card mt-4 px-4 py-3 text-sm" data-testid="invite-auth-banner">
+          <span className="font-semibold">{inviter.displayName}</span> invited you. Sign in or create an account to connect.
+        </p>
+      ) : inviteToken ? (
+        <p className="card mt-4 px-4 py-3 text-sm text-muted">This invite link will stay with you after you sign in.</p>
+      ) : null}
 
       {demoMode ? (
         <div className="card mt-6 space-y-3 p-4">

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 const schema = readFileSync(resolve(__dirname, '../../supabase/schema.sql'), 'utf8')
 const migration = readFileSync(resolve(__dirname, '../../supabase/migrations/006_profile_privacy_and_data_guards.sql'), 'utf8')
 const migration007 = readFileSync(resolve(__dirname, '../../supabase/migrations/007_group_cap_and_profile_grants.sql'), 'utf8')
+const migration008 = readFileSync(resolve(__dirname, '../../supabase/migrations/008_friend_invites_and_suggestions.sql'), 'utf8')
 
 describe('schema guards', () => {
   it('hides profiles from anonymous clients and keeps is_admin off the granted columns', () => {
@@ -27,5 +28,19 @@ describe('schema guards', () => {
   it('restricts avatar URLs to the project storage bucket', () => {
     expect(schema).toContain('profiles_avatar_url_storage')
     expect(migration).toContain('profiles_avatar_url_storage')
+  })
+
+  it('keeps invite lookup and friend suggestions from listing every profile', () => {
+    expect(schema).toContain('create table if not exists public.friend_invites')
+    expect(schema).toContain('lookup_friend_invite')
+    expect(schema).toContain('people_you_may_know')
+    expect(schema).toContain('revoke all on function public.people_you_may_know() from public, anon')
+    expect(schema).toContain('grant execute on function public.lookup_friend_invite(text) to anon, authenticated, service_role')
+    expect(migration008).toContain("set search_path = ''")
+    expect(migration008).toContain('revoke all on table public.friend_invites from anon, authenticated')
+    expect(migration008).toContain('p.display_name, p.handle, p.avatar_color, p.avatar_url')
+    expect(migration008).toContain("'display_name', inviter.display_name")
+    expect(migration008).not.toContain('inviter.is_admin')
+    expect(migration008).not.toContain('inviter.email')
   })
 })

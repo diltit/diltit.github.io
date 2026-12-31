@@ -33,6 +33,7 @@ interface DataValue extends Snapshot {
   saveDish: (input: DishInput, id?: string) => Promise<void>
   deleteDish: (id: string) => Promise<void>
   sendFriendRequest: (handle: string) => Promise<void>
+  sendFriendRequestToUser: (userId: string) => Promise<void>
   acceptFriendRequest: (id: string) => Promise<void>
   removeFriendship: (id: string) => Promise<void>
   sendRecommendation: (input: RecommendationInput) => Promise<void>
@@ -168,6 +169,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       saveDish: (input, id) => run(() => api.saveDish(input, id), ['dishes']),
       deleteDish: (id) => run(() => api.deleteDish(id), ['dishes', 'recommendations', 'groupRecommendations']),
       sendFriendRequest: (handle) => run(() => api.sendFriendRequest(handle), ['friendships']),
+      sendFriendRequestToUser: (userId) => run(() => api.sendFriendRequestToUser(userId), ['friendships']),
       acceptFriendRequest: (id) => run(() => api.acceptFriendRequest(id), ['friendships', 'dishes']),
       removeFriendship: (id) => run(() => api.removeFriendship(id), ['friendships', 'dishes']),
       sendRecommendation: (input) => run(() => api.sendRecommendation(input), ['recommendations']),

@@ -7,6 +7,9 @@ import type {
   Friendship,
   GroupMember,
   GroupRecommendation,
+  FriendSuggestion,
+  InviteAcceptResult,
+  InviteAcceptStatus,
   Profile,
   PublicProfile,
   Recommendation,
@@ -18,6 +21,7 @@ import { colorFromHandle } from './constants'
 import { AppError, friendlyError } from './errors'
 import { normalizeHandle } from './format'
 import { requireClient } from './supabaseClient'
+import { invitePath, normalizeInviteToken, readPendingInvite } from './invites'
 import { escapeIlike, sameRestaurantPlace } from './restaurants'
 import { validateDish, validateEmail, validateGroup, validateGroupRecommendation, validatePassword, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
 import type { AuthChange, SnapshotPart } from '../types'
@@ -401,10 +405,12 @@ export const supabaseApi = {
     if (existing.error) throw new AppError(friendlyError(existing.error))
     if (existing.data) throw new AppError('That @handle is already taken.')
 
+    const pendingInvite = readPendingInvite()
     const { data, error } = await client.auth.signUp({
       email: clean.email,
       password: input.password,
       options: {
+        emailRedirectTo: pendingInvite ? `${window.location.origin}${invitePath(pendingInvite)}` : undefined,
         data: {
           display_name: clean.displayName,
           handle: clean.handle,
@@ -760,6 +766,71 @@ export const supabaseApi = {
     if (error) throw new AppError(friendlyError(error))
   },
 
+  async sendFriendRequestToUser(userId) {
+    const client = requireClient()
+    const me = await currentUser()
+    if (userId === me.id) throw new AppError('That’s you — no need to add yourself.')
+    const profileRes = await client.from('profiles').select('id, handle').eq('id', userId).maybeSingle()
+    if (profileRes.error) throw new AppError(friendlyError(profileRes.error))
+    if (!profileRes.data) throw new AppError('That person is gone.')
+    await supabaseApi.sendFriendRequest(profileRes.data.handle)
+  },
+
+  async getOrCreateMyInvite() {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.rpc('get_or_create_my_invite')
+    if (error) throw new AppError(friendlyError(error))
+    const token = normalizeInviteToken(typeof data === 'string' ? data : '')
+    if (!token) throw new AppError('Could not load your invite link.')
+    return token
+  },
+
+  async resetMyInvite() {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.rpc('reset_my_invite')
+    if (error) throw new AppError(friendlyError(error))
+    const token = normalizeInviteToken(typeof data === 'string' ? data : '')
+    if (!token) throw new AppError('Could not reset your invite link.')
+    return token
+  },
+
+  async lookupFriendInvite(token) {
+    const clean = normalizeInviteToken(token)
+    if (!clean) return null
+    const client = requireClient()
+    const { data, error } = await client.rpc('lookup_friend_invite', { p_token: clean })
+    if (error) throw new AppError(friendlyError(error))
+    const row = Array.isArray(data) ? data[0] : data
+    return mapInviteProfile(row)
+  },
+
+  async acceptFriendInvite(token) {
+    const clean = normalizeInviteToken(token)
+    if (!clean) return { status: 'invalid', inviter: null }
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.rpc('accept_friend_invite', { p_token: clean })
+    if (error) throw new AppError(friendlyError(error))
+    return mapInviteAccept(data)
+  },
+
+  async listFriendSuggestions() {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.rpc('people_you_may_know')
+    if (error) throw new AppError(friendlyError(error))
+    return (Array.isArray(data) ? data : []).map(mapSuggestion).filter((item): item is FriendSuggestion => item !== null)
+  },
+
+  async dismissFriendSuggestion(userId) {
+    const client = requireClient()
+    await currentUser()
+    const { error } = await client.rpc('dismiss_friend_suggestion', { p_suggested_id: userId })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
   async acceptFriendRequest(id) {
     const client = requireClient()
     const me = await currentUser()
@@ -1068,4 +1139,34 @@ function mapAdminDashboard(raw: unknown): AdminDashboard {
 
 function asArray(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? (value as Record<string, unknown>[]) : []
+}
+
+function mapInviteProfile(raw: unknown): PublicProfile | null {
+  if (!raw || typeof raw !== 'object') return null
+  const row = raw as Record<string, unknown>
+  if (typeof row.id !== 'string' || typeof row.display_name !== 'string' || typeof row.handle !== 'string') return null
+  return {
+    id: row.id,
+    displayName: row.display_name,
+    handle: row.handle,
+    avatarColor: typeof row.avatar_color === 'string' ? row.avatar_color : '#9E3F22',
+    avatarUrl: typeof row.avatar_url === 'string' ? row.avatar_url : null,
+  }
+}
+
+function mapInviteAccept(raw: unknown): InviteAcceptResult {
+  const data = (raw ?? {}) as Record<string, unknown>
+  const status = data.status
+  const allowed: InviteAcceptStatus[] = ['requested', 'accepted', 'already_friends', 'outgoing_pending', 'self', 'invalid']
+  return {
+    status: allowed.includes(status as InviteAcceptStatus) ? (status as InviteAcceptStatus) : 'invalid',
+    inviter: mapInviteProfile(data.inviter),
+  }
+}
+
+function mapSuggestion(raw: unknown): FriendSuggestion | null {
+  const profile = mapInviteProfile(raw)
+  if (!profile || !raw || typeof raw !== 'object') return null
+  const mutual = Number((raw as Record<string, unknown>).mutual_count ?? 0)
+  return { ...profile, mutualCount: Number.isFinite(mutual) ? mutual : 0 }
 }
