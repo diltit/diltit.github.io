@@ -773,8 +773,8 @@ begin
     and g.archived_at is null
     and (tg_op = 'INSERT' or g.id <> new.id);
 
-  if active_count >= 5 then
-    raise exception 'You can keep at most 5 active groups. Archive one before creating another.';
+  if active_count >= 10 then
+    raise exception 'You can keep at most 10 active groups. Archive one before creating another.';
   end if;
   return new;
 end;
@@ -1139,11 +1139,23 @@ grant usage on schema private to authenticated, service_role;
 
 grant usage on schema public to anon, authenticated;
 
-revoke select on public.profiles from anon, authenticated;
+-- Anon holds no privileges on profiles. Authenticated can only read public
+-- columns and update the editable ones (never is_admin). Sign-up inserts via
+-- handle_new_user() as supabase_auth_admin, not through the anon/auth roles.
+revoke all on table public.profiles from anon;
+revoke all on table public.profiles from authenticated;
 grant select (id, display_name, handle, avatar_color, avatar_url, created_at, updated_at)
   on public.profiles to authenticated;
-revoke update on public.profiles from authenticated;
 grant update (display_name, handle, avatar_color, avatar_url) on public.profiles to authenticated;
+
+revoke all on table public.restaurants from anon;
+revoke all on table public.dish_entries from anon;
+revoke all on table public.friendships from anon;
+revoke all on table public.recommendations from anon;
+revoke all on table public.want_to_try from anon;
+revoke all on table public.groups from anon;
+revoke all on table public.group_members from anon;
+revoke all on table public.group_recommendations from anon;
 
 grant select, insert, update, delete on public.restaurants to authenticated;
 grant select, insert, update, delete on public.dish_entries to authenticated;
@@ -1339,7 +1351,7 @@ begin
         join public.groups g on g.created_by = p.id and g.archived_at is null
         where p.is_admin = false
         group by p.id, p.display_name, p.handle
-        having count(g.id) >= 4
+        having count(g.id) >= 9
         order by count(g.id) desc, p.display_name
       ) limit_row
     ), '[]'::jsonb)

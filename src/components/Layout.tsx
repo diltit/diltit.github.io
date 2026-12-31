@@ -7,6 +7,7 @@ import { demoMode } from '../lib/config'
 import { cx } from '../lib/format'
 import { Avatar } from './Avatar'
 import { Mark } from './Mark'
+import { UpdateBanner } from './UpdateBanner'
 
 const DISMISS_KEY = 'diltit.demoBanner.dismissed'
 
@@ -62,6 +63,7 @@ export function AppShell({ showNav, children }: { showNav: boolean; children: Re
           </header>
         )}
         <DemoBanner />
+        <UpdateBanner />
         {data.loadError ? <p className="bg-emberSoft px-4 py-2 text-sm text-ember">{data.loadError}</p> : null}
         <main id="content" className="mx-auto w-full max-w-3xl px-4 pb-32 pt-5 lg:px-8 lg:pb-16 lg:pt-8">
           {children}

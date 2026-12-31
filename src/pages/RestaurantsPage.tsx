@@ -11,9 +11,25 @@ import { useToast } from '../context/ToastContext'
 import { CATEGORIES, US_STATES, VERDICTS } from '../lib/constants'
 import { restaurantMeta } from '../lib/format'
 import { indexDishesByRestaurant } from '../lib/dishesByRestaurant'
-import { cuisineOptions, isDirectoryMode, restaurantBlurb, searchFood, searchStateFromParams, type SearchState } from '../lib/search'
+import {
+  cuisineOptions,
+  emptySearchState,
+  isDirectoryMode,
+  restaurantBlurb,
+  searchFood,
+  searchStateFromParams,
+  type DishSort,
+  type SearchState,
+} from '../lib/search'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { PublicProfile, RestaurantInput } from '../types'
+
+const SORT_OPTIONS: { id: DishSort; label: string }[] = [
+  { id: 'recent', label: 'Recently tried' },
+  { id: 'rating', label: 'Highest rated' },
+  { id: 'name', label: 'Dish name' },
+  { id: 'restaurant', label: 'Restaurant' },
+]
 
 export function RestaurantsPage() {
   const { user } = useAuth()
@@ -32,11 +48,12 @@ export function RestaurantsPage() {
   }, [paramKey])
 
   const results = useMemo(
-    () => searchFood(filters, data.restaurants, data.dishes),
-    [filters, data.restaurants, data.dishes],
+    () => searchFood(filters, data.restaurants, data.dishes, user?.id),
+    [filters, data.restaurants, data.dishes, user?.id],
   )
   const cuisines = useMemo(() => cuisineOptions(data.restaurants), [data.restaurants])
   const dishesByRestaurant = useMemo(() => indexDishesByRestaurant(data.dishes), [data.dishes])
+  const showDishFilters = filters.mineOnly || !isDirectoryMode(filters)
 
   if (!user) return null
   if (!data.loaded) return <p className="text-muted">Loading your notebook…</p>
@@ -53,7 +70,11 @@ export function RestaurantsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-3xl sm:text-4xl">Restaurants</h1>
-          <p className="mt-1 text-sm text-muted">Search a place or a dish while you’re still at the table.</p>
+          <p className="mt-1 text-sm text-muted">
+            {filters.mineOnly
+              ? 'Find a dish you already logged — by name, place, city, or rating.'
+              : 'Search a place or a dish while you’re still at the table.'}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2 sm:shrink-0">
           <button
@@ -80,15 +101,28 @@ export function RestaurantsPage() {
         </div>
       </div>
 
+      <div className="flex gap-2 overflow-x-auto pb-1" data-testid="dish-scope-filters">
+        <Chip pressed={!filters.mineOnly} onClick={() => setFilters((current) => ({ ...current, mineOnly: false }))}>
+          Places & dishes
+        </Chip>
+        <Chip
+          pressed={filters.mineOnly}
+          onClick={() => setFilters((current) => ({ ...current, mineOnly: true, sort: current.sort === 'recent' ? 'recent' : current.sort }))}
+        >
+          My dishes
+        </Chip>
+      </div>
+
       <label className="sr-only" htmlFor="place-search">
-        Search restaurants and dishes
+        {filters.mineOnly ? 'Search your dishes' : 'Search restaurants and dishes'}
       </label>
       <input
         id="place-search"
         className="field"
         value={filters.query}
+        data-testid="dish-search"
         onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
-        placeholder="Search dishes, places, cities…"
+        placeholder={filters.mineOnly ? 'Search your dishes or restaurants…' : 'Search dishes, places, cities…'}
       />
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -139,6 +173,21 @@ export function RestaurantsPage() {
         </Chip>
       </div>
 
+      <div className="flex gap-2 overflow-x-auto pb-1" data-testid="rating-filters">
+        <Chip pressed={filters.minRating == null} onClick={() => setFilters((current) => ({ ...current, minRating: null }))}>
+          Any rating
+        </Chip>
+        {[5, 4, 3].map((rating) => (
+          <Chip
+            key={rating}
+            pressed={filters.minRating === rating}
+            onClick={() => setFilters((current) => ({ ...current, minRating: rating }))}
+          >
+            {rating}+ stars
+          </Chip>
+        ))}
+      </div>
+
       <div className="flex gap-2 overflow-x-auto pb-1">
         <Chip pressed={filters.category === 'all'} onClick={() => setFilters((current) => ({ ...current, category: 'all' }))}>
           Any course
@@ -171,12 +220,27 @@ export function RestaurantsPage() {
         </div>
       ) : null}
 
+      {showDishFilters ? (
+        <label className="block max-w-xs">
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Sort dishes</span>
+          <select
+            className="field"
+            data-testid="dish-sort"
+            aria-label="Sort dishes"
+            value={filters.sort}
+            onChange={(event) => setFilters((current) => ({ ...current, sort: event.target.value as DishSort }))}
+          >
+            {SORT_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+
       {!isDirectoryMode(filters) ? (
-        <button
-          type="button"
-          className="text-sm font-semibold text-ember"
-          onClick={() => setFilters({ query: '', verdict: 'all', cuisine: 'all', category: 'all', city: '', state: '' })}
-        >
+        <button type="button" className="text-sm font-semibold text-ember" onClick={() => setFilters(emptySearchState())}>
           Clear filters
         </button>
       ) : null}
@@ -201,14 +265,17 @@ export function RestaurantsPage() {
       ) : null}
 
       {!results.directory && results.dishes.length === 0 && results.restaurants.length === 0 ? (
-        <EmptyState title="Nothing matches." body="Try a dish name, a city, or clear a filter." />
+        <EmptyState
+          title="Nothing matches."
+          body={filters.mineOnly ? 'Try another dish name, city, or clear a filter.' : 'Try a dish name, a city, or clear a filter.'}
+        />
       ) : null}
 
       {!results.directory && results.dishes.length > 0 ? (
-        <section className="space-y-3">
-          <h2>Dishes</h2>
+        <section className="space-y-3" data-testid="dish-results">
+          <h2>{filters.mineOnly ? 'Your dishes' : 'Dishes'}</h2>
           {results.dishes.map((dish) => (
-            <DishCard key={dish.id} dish={dish} showAuthor showRestaurant />
+            <DishCard key={dish.id} dish={dish} showAuthor={!filters.mineOnly} showRestaurant />
           ))}
         </section>
       ) : null}

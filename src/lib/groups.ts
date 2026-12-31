@@ -1,6 +1,6 @@
 import type { FoodGroup } from '../types'
 
-export const GROUP_CREATION_LIMIT = 5
+export const GROUP_CREATION_LIMIT = 10
 
 export function normalizeGroupName(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toLowerCase()

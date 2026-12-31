@@ -1,6 +1,8 @@
 import type { Category, DishEntry, Restaurant, Verdict } from '../types'
 import { formatCityState, matchesCityState } from './format'
 
+export type DishSort = 'recent' | 'rating' | 'name' | 'restaurant'
+
 export interface SearchState {
   query: string
   verdict: 'all' | Verdict | 'must'
@@ -8,11 +10,18 @@ export interface SearchState {
   category: 'all' | Category
   city: string
   state: string
+  /** When set, only dishes logged by this user (and matching restaurants for directory). */
+  mineOnly: boolean
+  sort: DishSort
+  /** Inclusive minimum rating (1–5). Null means any rating. */
+  minRating: number | null
 }
 
 export function searchStateFromParams(params: URLSearchParams): SearchState {
   const verdictParam = params.get('verdict')
   const categoryParam = params.get('category')
+  const sortParam = params.get('sort')
+  const ratingParam = params.get('rating')
   const verdict: SearchState['verdict'] =
     verdictParam === 'loved' || verdictParam === 'liked' || verdictParam === 'skip' || verdictParam === 'must'
       ? verdictParam
@@ -25,6 +34,12 @@ export function searchStateFromParams(params: URLSearchParams): SearchState {
     categoryParam === 'drink'
       ? categoryParam
       : 'all'
+  const sort: DishSort =
+    sortParam === 'rating' || sortParam === 'name' || sortParam === 'restaurant' || sortParam === 'recent'
+      ? sortParam
+      : 'recent'
+  const minRating =
+    ratingParam === '3' || ratingParam === '4' || ratingParam === '5' ? Number(ratingParam) : null
   return {
     query: params.get('q') ?? '',
     verdict,
@@ -32,6 +47,23 @@ export function searchStateFromParams(params: URLSearchParams): SearchState {
     category,
     city: params.get('city') ?? '',
     state: params.get('state') ?? '',
+    mineOnly: params.get('mine') === '1' || params.get('mine') === 'true',
+    sort,
+    minRating,
+  }
+}
+
+export function emptySearchState(): SearchState {
+  return {
+    query: '',
+    verdict: 'all',
+    cuisine: 'all',
+    category: 'all',
+    city: '',
+    state: '',
+    mineOnly: false,
+    sort: 'recent',
+    minRating: null,
   }
 }
 
@@ -42,7 +74,9 @@ export function isDirectoryMode(state: SearchState): boolean {
     state.cuisine === 'all' &&
     state.category === 'all' &&
     !state.city.trim() &&
-    !state.state.trim()
+    !state.state.trim() &&
+    !state.mineOnly &&
+    state.minRating == null
   )
 }
 
@@ -50,11 +84,18 @@ function restaurantById(restaurants: Restaurant[], id: string): Restaurant | und
   return restaurants.find((restaurant) => restaurant.id === id)
 }
 
-function dishMatches(dish: DishEntry, restaurants: Restaurant[], state: SearchState): boolean {
+function dishMatches(
+  dish: DishEntry,
+  restaurants: Restaurant[],
+  state: SearchState,
+  userId?: string,
+): boolean {
+  if (state.mineOnly && userId && dish.userId !== userId) return false
   const restaurant = dish.restaurant ?? restaurantById(restaurants, dish.restaurantId)
   if (state.verdict === 'must' && !dish.mustOrderAgain) return false
   if (state.verdict !== 'all' && state.verdict !== 'must' && dish.verdict !== state.verdict) return false
   if (state.category !== 'all' && dish.category !== state.category) return false
+  if (state.minRating != null && (dish.rating == null || dish.rating < state.minRating)) return false
   if (state.cuisine !== 'all' && (restaurant?.cuisine ?? '').toLowerCase() !== state.cuisine.toLowerCase()) return false
   if (restaurant && !matchesCityState(restaurant, state.city, state.state)) return false
   if (!restaurant && (state.city.trim() || state.state.trim())) return false
@@ -79,11 +120,12 @@ function dishMatches(dish: DishEntry, restaurants: Restaurant[], state: SearchSt
 }
 
 function restaurantMatches(restaurant: Restaurant, state: SearchState): boolean {
+  if (state.mineOnly) return false
   if (state.cuisine !== 'all' && restaurant.cuisine.toLowerCase() !== state.cuisine.toLowerCase()) return false
   if (!matchesCityState(restaurant, state.city, state.state)) return false
   const query = state.query.trim().toLowerCase()
   if (!query) {
-    if (state.verdict !== 'all' || state.category !== 'all') return false
+    if (state.verdict !== 'all' || state.category !== 'all' || state.minRating != null) return false
     return state.cuisine !== 'all' || Boolean(state.city.trim() || state.state.trim())
   }
   return `${restaurant.name} ${restaurant.cuisine} ${restaurant.neighborhood} ${formatCityState(restaurant.city, restaurant.state)} ${restaurant.city} ${restaurant.state} ${restaurant.notes}`
@@ -101,7 +143,39 @@ function latestActivityByRestaurant(restaurants: Restaurant[], dishes: DishEntry
   return latest
 }
 
-export function searchFood(state: SearchState, restaurants: Restaurant[], dishes: DishEntry[]) {
+function restaurantName(dish: DishEntry, restaurants: Restaurant[]): string {
+  return dish.restaurant?.name ?? restaurantById(restaurants, dish.restaurantId)?.name ?? ''
+}
+
+export function sortDishes(dishes: DishEntry[], sort: DishSort, restaurants: Restaurant[]): DishEntry[] {
+  const list = [...dishes]
+  list.sort((a, b) => {
+    if (sort === 'rating') {
+      const ar = a.rating ?? -1
+      const br = b.rating ?? -1
+      return br - ar || b.triedAt.localeCompare(a.triedAt) || a.dishName.localeCompare(b.dishName)
+    }
+    if (sort === 'name') {
+      return a.dishName.localeCompare(b.dishName) || restaurantName(a, restaurants).localeCompare(restaurantName(b, restaurants))
+    }
+    if (sort === 'restaurant') {
+      return (
+        restaurantName(a, restaurants).localeCompare(restaurantName(b, restaurants)) ||
+        a.dishName.localeCompare(b.dishName)
+      )
+    }
+    // recent: triedAt desc, then updatedAt
+    return b.triedAt.localeCompare(a.triedAt) || b.updatedAt.localeCompare(a.updatedAt) || a.dishName.localeCompare(b.dishName)
+  })
+  return list
+}
+
+export function searchFood(
+  state: SearchState,
+  restaurants: Restaurant[],
+  dishes: DishEntry[],
+  userId?: string,
+) {
   if (isDirectoryMode(state)) {
     const latest = latestActivityByRestaurant(restaurants, dishes)
     return {
@@ -110,9 +184,14 @@ export function searchFood(state: SearchState, restaurants: Restaurant[], dishes
       restaurants: [...restaurants].sort((a, b) => (latest.get(b.id) ?? b.updatedAt).localeCompare(latest.get(a.id) ?? a.updatedAt)),
     }
   }
+  const matchedDishes = sortDishes(
+    dishes.filter((dish) => dishMatches(dish, restaurants, state, userId)),
+    state.sort,
+    restaurants,
+  )
   return {
     directory: false,
-    dishes: dishes.filter((dish) => dishMatches(dish, restaurants, state)),
+    dishes: matchedDishes,
     restaurants: restaurants.filter((restaurant) => restaurantMatches(restaurant, state)),
   }
 }

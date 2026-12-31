@@ -43,7 +43,8 @@ If the database was already created from an older copy of `schema.sql`, open the
 
 - `supabase/migrations/002_city_state_and_groups.sql` adds city and state, groups, and the new row rules without deleting existing restaurants or the old neighborhood values.
 - `supabase/migrations/003_avatars_and_discover.sql` adds profile photos, the `avatars` storage bucket and its policies, and optional restaurant latitude and longitude. It does not delete existing rows.
-- `supabase/migrations/004_admin_and_group_guardrails.sql` adds site admins, group archive, a 5-group creation cap, duplicate-name protection, and the admin dashboard functions. It does not delete existing rows. After it runs, grant the first admin in the SQL editor with `update public.profiles set is_admin = true where handle = 'your_handle';`.
+- `supabase/migrations/004_admin_and_group_guardrails.sql` adds site admins, group archive, a group creation cap, duplicate-name protection, and the admin dashboard functions. It does not delete existing rows. After it runs, grant the first admin in the SQL editor with `update public.profiles set is_admin = true where handle = 'your_handle';`.
+- `supabase/migrations/007_group_cap_and_profile_grants.sql` raises the active-group creation cap to 10, flags admins when someone is near that limit, and revokes leftover anon privileges on `profiles` and other public tables.
 - `supabase/migrations/005_friendship_membership_and_restaurant_guards.sql` freezes friendship parties, limits membership reads to people in the group, and blocks deleting a restaurant while other people still have logs there. It does not delete existing rows.
 - `supabase/migrations/006_profile_privacy_and_data_guards.sql` hides profiles from anonymous clients, keeps `is_admin` off the public column grants, treats the same restaurant name in two cities as different places, requires recommendation dish links to belong to the sender, and limits avatar URLs to this project’s storage bucket. It does not delete existing rows. If two restaurants already share a name, city, and state, the unique index is skipped.
 
@@ -74,7 +75,7 @@ If the published site still says Demo Mode, the keys were empty when it was buil
 - Log a dish: category, a Loved it / Liked it / Skip it verdict, an optional 1–5 rating, “Must order again”, notes, and the date.
 - Filter by restaurant, dish, cuisine, city, state, or verdict.
 - Send a friend request by `@handle`, accept it, and see each other’s dishes on the restaurant page.
-- Create a group, request to join one, and — as an admin — approve requests, remove members, promote another admin, archive, or delete the group. People can keep at most 5 active groups, and the create form points out similar groups so you can join instead of duplicating one. Inside a group you belong to, filter the group’s recommendations and loved dishes by city and state.
+- Create a group, request to join one, and — as an admin — approve requests, remove members, promote another admin, archive, or delete the group. People can keep at most 10 active groups, and the create form points out similar groups so you can join instead of duplicating one. Inside a group you belong to, filter the group’s recommendations and loved dishes by city and state.
 - Site admins can open `/admin` for totals, recent signups, loved dishes, and group moderation.
 - Recommend a specific dish to a friend or to a group, read incoming and sent recommendations, and save one to a Want to Try list.
 - Open Discover on the Recs page to browse loved dishes and recommendations from friends and groups. Filter by city and state, or use Near Me to fill those filters from your current location.
