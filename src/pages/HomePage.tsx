@@ -37,7 +37,7 @@ export function HomePage() {
           className="mt-5 flex gap-2"
           onSubmit={(event) => {
             event.preventDefault()
-            navigate(`/restaurants?q=${encodeURIComponent(query.trim())}`)
+            navigate(`/restaurants?mine=1&q=${encodeURIComponent(query.trim())}`)
           }}
         >
           <label className="sr-only" htmlFor="home-search">
@@ -48,7 +48,7 @@ export function HomePage() {
             className="field"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Try clam pie, Thai, Austin…"
+            placeholder="Find a dish you logged…"
           />
           <button type="submit" className="btn-primary shrink-0">
             Search
@@ -57,8 +57,8 @@ export function HomePage() {
       </div>
 
       <div className="grid grid-cols-3 gap-2">
-        <Stat to="/restaurants?verdict=loved" value={loved} label="Loved" />
-        <Stat to="/restaurants?verdict=must" value={must} label="Must order" />
+        <Stat to="/restaurants?mine=1&verdict=loved" value={loved} label="Loved" />
+        <Stat to="/restaurants?mine=1&verdict=must" value={must} label="Must order" />
         <Stat to="/recommendations?tab=want" value={wantToTry.length} label="To try" />
       </div>
 

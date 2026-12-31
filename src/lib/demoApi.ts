@@ -619,7 +619,7 @@ export const demoApi = {
     const user = requireUser(state)
     assertUniqueActiveName(state, clean.name)
     if (!user.isAdmin && activeCreatedCount(state, user.id) >= GROUP_CREATION_LIMIT) {
-      throw new AppError('You can keep at most 5 active groups. Archive one before creating another.')
+      throw new AppError('You can keep at most 10 active groups. Archive one before creating another.')
     }
     const stamp = nowIso()
     const group: FoodGroup = {
@@ -774,7 +774,7 @@ export const demoApi = {
     assertUniqueActiveName(state, group.name, group.id)
     if (group.createdBy && !user.isAdmin && !state.users.find((item) => item.id === group.createdBy)?.isAdmin) {
       if (activeCreatedCount(state, group.createdBy) >= GROUP_CREATION_LIMIT) {
-        throw new AppError('You can keep at most 5 active groups. Archive one before creating another.')
+        throw new AppError('You can keep at most 10 active groups. Archive one before creating another.')
       }
     }
     group.archivedAt = null

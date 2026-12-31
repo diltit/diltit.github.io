@@ -1,3 +1,5 @@
+import { looksLikeStaleClientError, markStaleBuildHint } from './appVersion'
+
 export class AppError extends Error {
   constructor(message: string) {
     super(message)
@@ -30,7 +32,13 @@ export function friendlyError(error: { message?: string; code?: string }): strin
     return 'Other people still have dishes, recommendations, or saved items at this place. You can edit it, but you cannot delete it.'
   }
   if (/at least one admin/i.test(message)) return 'A group needs at least one admin. Promote someone else first.'
-  if (/at most 5 active groups/i.test(message)) return 'You can keep at most 5 active groups. Archive one before creating another.'
+  if (/at most \d+ active groups/i.test(message)) {
+    return 'You can keep at most 10 active groups. Archive one before creating another.'
+  }
+  if (looksLikeStaleClientError(message)) {
+    markStaleBuildHint()
+    return 'This copy of the app looks out of date. Refresh the page to load the latest version.'
+  }
   if (/Admin access cannot be changed/i.test(message)) return 'Admin access cannot be changed from the app.'
   if (/Only a site admin/i.test(message)) return 'Only a site admin can do that.'
   if (/Only a group admin can archive/i.test(message)) return 'Only a group admin can archive or restore this group.'

@@ -227,7 +227,7 @@ export function AdminPage() {
           <section className="space-y-3" data-testid="admin-group-limits">
             <h2>Near the group limit</h2>
             {dashboard.groupLimitUsers.length === 0 ? (
-              <p className="text-sm text-muted">No one is close to the 5-group cap.</p>
+              <p className="text-sm text-muted">No one is close to the 10-group cap.</p>
             ) : (
               dashboard.groupLimitUsers.map((person) => (
                 <article key={person.id} className="card flex items-center justify-between gap-3 px-4 py-3">
@@ -236,7 +236,7 @@ export function AdminPage() {
                     <p className="text-sm text-muted">@{person.handle}</p>
                   </div>
                   <p className="text-sm font-semibold text-ember">
-                    {person.activeGroupCount} / 5 active groups
+                    {person.activeGroupCount} / 10 active groups
                   </p>
                 </article>
               ))

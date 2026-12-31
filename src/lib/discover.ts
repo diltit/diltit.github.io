@@ -20,6 +20,9 @@ export interface DiscoverEndorsement {
   person: PublicProfile
   groups: FoodGroup[]
   fromFriend: boolean
+  /** Present for dish logs; recommendations leave this null. */
+  rating: number | null
+  mustOrderAgain: boolean
 }
 
 export interface DiscoverRestaurant {
@@ -125,6 +128,8 @@ function endorsementFromDish(
     person,
     groups,
     fromFriend,
+    rating: dish.rating,
+    mustOrderAgain: dish.mustOrderAgain,
   }
 }
 
@@ -137,6 +142,8 @@ function endorsementFromFriendRec(rec: Recommendation, person: PublicProfile): D
     person,
     groups: [],
     fromFriend: true,
+    rating: null,
+    mustOrderAgain: false,
   }
 }
 
@@ -154,6 +161,8 @@ function endorsementFromGroupRec(
     person,
     groups: [group],
     fromFriend,
+    rating: null,
+    mustOrderAgain: false,
   }
 }
 
@@ -176,6 +185,8 @@ function mergeEndorsements(items: DiscoverEndorsement[]): DiscoverEndorsement[] 
     current.fromFriend = current.fromFriend || item.fromFriend
     current.kind = strongerKind(current.kind, item.kind)
     if (!current.note && item.note) current.note = item.note
+    if ((item.rating ?? -1) > (current.rating ?? -1)) current.rating = item.rating
+    current.mustOrderAgain = current.mustOrderAgain || item.mustOrderAgain
     for (const group of item.groups) {
       if (!current.groups.some((existing) => existing.id === group.id)) current.groups.push(group)
     }
@@ -194,4 +205,36 @@ function strongerKind(
 function compareEndorsements(a: DiscoverEndorsement, b: DiscoverEndorsement): number {
   const rank = (kind: DiscoverEndorsement['kind']) => (kind === 'loved' ? 0 : kind === 'recommended' ? 1 : 2)
   return rank(a.kind) - rank(b.kind) || a.dishName.localeCompare(b.dishName) || a.person.displayName.localeCompare(b.person.displayName)
+}
+
+function endorsementScore(item: DiscoverEndorsement): number {
+  const kindBoost = item.kind === 'loved' ? 20 : item.kind === 'recommended' ? 12 : 6
+  const rating = item.rating ?? 0
+  const must = item.mustOrderAgain ? 2 : 0
+  return kindBoost + rating + must
+}
+
+/** Trip planning: destination city/state, highly rated friend/group dishes, grouped by restaurant. */
+export function filterTripFeed(
+  feed: DiscoverRestaurant[],
+  scope: DiscoverScope,
+  city: string,
+  state: string,
+): DiscoverRestaurant[] {
+  if (!city.trim() && !state.trim()) return []
+
+  return feed
+    .map((item) => {
+      const endorsements = item.endorsements
+        .filter((endorsement) => matchesScope(endorsement, scope))
+        .filter((endorsement) => endorsement.kind === 'loved' || (endorsement.rating != null && endorsement.rating >= 4))
+        .sort((a, b) => endorsementScore(b) - endorsementScore(a) || a.dishName.localeCompare(b.dishName))
+      return { ...item, endorsements }
+    })
+    .filter((item) => item.endorsements.length > 0 && matchesCityState(item.restaurant, city, state))
+    .sort((a, b) => {
+      const scoreA = Math.max(...a.endorsements.map(endorsementScore))
+      const scoreB = Math.max(...b.endorsements.map(endorsementScore))
+      return scoreB - scoreA || a.restaurant.name.localeCompare(b.restaurant.name)
+    })
 }

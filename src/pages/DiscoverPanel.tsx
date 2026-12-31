@@ -9,17 +9,20 @@ import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
 import { US_STATES } from '../lib/constants'
 import { demoMode } from '../lib/config'
-import { buildDiscoverFeed, discoverHasCityMatch, filterDiscoverFeed } from '../lib/discover'
+import { buildDiscoverFeed, discoverHasCityMatch, filterDiscoverFeed, filterTripFeed } from '../lib/discover'
 import { messageFrom } from '../lib/errors'
 import { formatCityState, restaurantWhere } from '../lib/format'
 import { DEMO_NEAR_ME, detectCurrentPlace, type ResolvedPlace } from '../lib/location'
 import { isOnWantList } from '../lib/search'
 import type { DiscoverEndorsement, DiscoverScope } from '../lib/discover'
 
+type DiscoverMode = 'explore' | 'trip'
+
 export function DiscoverPanel() {
   const { user } = useAuth()
   const data = useData()
   const toast = useToast()
+  const [mode, setMode] = useState<DiscoverMode>('explore')
   const [scope, setScope] = useState<DiscoverScope>('all')
   const [city, setCity] = useState('')
   const [stateCode, setStateCode] = useState('')
@@ -74,12 +77,16 @@ export function DiscoverPanel() {
   )
 
   const cityMatch = discoverHasCityMatch(feed, city, stateCode)
-  const fallbackToState = Boolean(place && city.trim() && stateCode && !cityMatch)
+  const fallbackToState = Boolean(mode === 'explore' && place && city.trim() && stateCode && !cityMatch)
   const effectiveCity = fallbackToState ? '' : city
-  const results = useMemo(
-    () => filterDiscoverFeed(feed, scope, effectiveCity, stateCode),
-    [feed, scope, effectiveCity, stateCode],
-  )
+  const hasDestination = Boolean(city.trim() || stateCode)
+  const results = useMemo(() => {
+    if (mode === 'trip') {
+      if (!hasDestination) return []
+      return filterTripFeed(feed, scope, city, stateCode)
+    }
+    return filterDiscoverFeed(feed, scope, effectiveCity, stateCode)
+  }, [mode, feed, scope, effectiveCity, city, stateCode, hasDestination])
 
   if (!user) return null
 
@@ -143,7 +150,34 @@ export function DiscoverPanel() {
 
   return (
     <div className="space-y-4" data-testid="discover-panel">
-      <p className="text-sm text-muted">Loved dishes and recommendations from friends and groups, filtered by where you are going.</p>
+      <p className="text-sm text-muted">
+        {mode === 'trip'
+          ? 'Plan a trip: pick a city and see the best dishes friends and groups rated highly there.'
+          : 'Loved dishes and recommendations from friends and groups, filtered by where you are going.'}
+      </p>
+
+      <div className="flex gap-2 overflow-x-auto pb-1" data-testid="discover-mode">
+        <Chip
+          pressed={mode === 'explore'}
+          onClick={() => {
+            setMode('explore')
+            setLocationNote(null)
+          }}
+        >
+          Explore
+        </Chip>
+        <Chip
+          pressed={mode === 'trip'}
+          onClick={() => {
+            setMode('trip')
+            setPlace(null)
+            setLocationNote(null)
+            setLocationError(null)
+          }}
+        >
+          Trip
+        </Chip>
+      </div>
 
       <div className="flex gap-2 overflow-x-auto pb-1" data-testid="discover-source-filters">
         <Chip pressed={scope === 'all'} onClick={() => setScope('all')}>
@@ -164,11 +198,11 @@ export function DiscoverPanel() {
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,14rem)_auto]">
         <label className="block">
-          <span className="sr-only">Filter Discover by city</span>
+          <span className="sr-only">{mode === 'trip' ? 'Trip destination city' : 'Filter Discover by city'}</span>
           <input
             className="field"
             data-testid="discover-city-filter"
-            placeholder="City"
+            placeholder={mode === 'trip' ? 'Destination city' : 'City'}
             value={city}
             onChange={(event) => {
               locateAbort.current?.abort()
@@ -181,11 +215,11 @@ export function DiscoverPanel() {
           />
         </label>
         <label className="block">
-          <span className="sr-only">Filter Discover by state</span>
+          <span className="sr-only">{mode === 'trip' ? 'Trip destination state' : 'Filter Discover by state'}</span>
           <select
             className="field"
             data-testid="discover-state-filter"
-            aria-label="Filter Discover by state"
+            aria-label={mode === 'trip' ? 'Trip destination state' : 'Filter Discover by state'}
             value={stateCode}
             onChange={(event) => {
               locateAbort.current?.abort()
@@ -196,7 +230,7 @@ export function DiscoverPanel() {
               setLocationNote(null)
             }}
           >
-            <option value="">All states</option>
+            <option value="">{mode === 'trip' ? 'Pick a state' : 'All states'}</option>
             {US_STATES.map((item) => (
               <option key={item.code} value={item.code}>
                 {item.code} — {item.name}
@@ -204,13 +238,29 @@ export function DiscoverPanel() {
             ))}
           </select>
         </label>
-        <button type="button" className="btn-secondary" data-testid="near-me" onClick={() => void onNearMe()} disabled={locating}>
-          <MapPin size={16} />
-          {locating ? 'Finding you…' : 'Near Me'}
-        </button>
+        {mode === 'explore' ? (
+          <button type="button" className="btn-secondary" data-testid="near-me" onClick={() => void onNearMe()} disabled={locating}>
+            <MapPin size={16} />
+            {locating ? 'Finding you…' : 'Near Me'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="trip-pick-city"
+            onClick={() => {
+              setPickerCity(city)
+              setPickerState(stateCode)
+              setPickerOpen(true)
+            }}
+          >
+            <MapPin size={16} />
+            Pick city
+          </button>
+        )}
       </div>
 
-      {place || city || stateCode ? (
+      {mode === 'explore' && (place || city || stateCode) ? (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-emberSoft px-3 py-2 text-sm text-ember" data-testid="discover-location-banner">
           <span>
             {locationNote ??
@@ -235,17 +285,35 @@ export function DiscoverPanel() {
         </div>
       ) : null}
 
+      {mode === 'trip' && hasDestination ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-emberSoft px-3 py-2 text-sm text-ember" data-testid="trip-destination-banner">
+          <span>Trip to {formatCityState(city, stateCode) || stateCode || city} — highest-rated picks from people you trust.</span>
+          <button type="button" className="font-semibold underline underline-offset-2" onClick={clearLocation}>
+            Clear destination
+          </button>
+        </div>
+      ) : null}
+
       <FormError message={locationError} />
 
-      {results.length === 0 ? (
+      {mode === 'trip' && !hasDestination ? (
         <EmptyState
-          title="Nothing to discover here."
-          body="Try another city, clear a filter, or wait until a friend or group logs a dish they loved."
+          title="Where are you headed?"
+          body="Choose a destination city and state to see loved dishes friends and groups already logged there."
+        />
+      ) : results.length === 0 ? (
+        <EmptyState
+          title={mode === 'trip' ? 'No trip picks here yet.' : 'Nothing to discover here.'}
+          body={
+            mode === 'trip'
+              ? 'Try another city, or wait until a friend or group loves a dish there.'
+              : 'Try another city, clear a filter, or wait until a friend or group logs a dish they loved.'
+          }
         />
       ) : (
         <div className="space-y-3">
           {results.map((item) => (
-            <article key={item.restaurant.id} className="card px-4 py-4" data-testid="discover-card">
+            <article key={item.restaurant.id} className="card px-4 py-4" data-testid={mode === 'trip' ? 'trip-card' : 'discover-card'}>
               <h2 className="text-xl">
                 <Link to={`/restaurants/${item.restaurant.id}`} className="text-ember">
                   {item.restaurant.name}
@@ -273,7 +341,13 @@ export function DiscoverPanel() {
                           <p className="font-semibold">{endorsement.dishName}</p>
                           <p className="mt-1 text-sm text-muted">
                             {endorsement.person.displayName}{' '}
-                            {endorsement.kind === 'recommended' ? 'recommended this' : endorsement.kind === 'loved' ? 'loved this' : 'liked this'}
+                            {endorsement.kind === 'recommended'
+                              ? 'recommended this'
+                              : endorsement.kind === 'loved'
+                                ? 'loved this'
+                                : 'liked this'}
+                            {endorsement.rating != null ? ` · ${endorsement.rating}/5` : ''}
+                            {endorsement.mustOrderAgain ? ' · must order' : ''}
                             {sourceBadges(endorsement, scope)}
                           </p>
                           {endorsement.note ? <p className="mt-2 text-sm leading-relaxed">“{endorsement.note}”</p> : null}
@@ -306,7 +380,7 @@ export function DiscoverPanel() {
       )}
 
       {pickerOpen ? (
-        <Modal title="Pick a city" onClose={() => setPickerOpen(false)}>
+        <Modal title={mode === 'trip' ? 'Pick a destination' : 'Pick a city'} onClose={() => setPickerOpen(false)}>
           <form
             className="sheet-form"
             onSubmit={(event) => {
@@ -318,7 +392,9 @@ export function DiscoverPanel() {
                   label: formatCityState(pickerCity, pickerState),
                   source: 'manual',
                 },
-                `Showing ${formatCityState(pickerCity, pickerState) || 'matching places'}.`,
+                mode === 'trip'
+                  ? undefined
+                  : `Showing ${formatCityState(pickerCity, pickerState) || 'matching places'}.`,
               )
               setPickerOpen(false)
             }}
@@ -329,7 +405,7 @@ export function DiscoverPanel() {
               </Field>
               <Field label="State">
                 <select className="field" value={pickerState} onChange={(event) => setPickerState(event.target.value)}>
-                  <option value="">All states</option>
+                  <option value="">{mode === 'trip' ? 'Pick a state' : 'All states'}</option>
                   {US_STATES.map((item) => (
                     <option key={item.code} value={item.code}>
                       {item.code} — {item.name}
@@ -343,7 +419,7 @@ export function DiscoverPanel() {
                 Cancel
               </button>
               <button type="submit" className="btn-primary">
-                Use this place
+                {mode === 'trip' ? 'Use this destination' : 'Use this place'}
               </button>
             </div>
           </form>
