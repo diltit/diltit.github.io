@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
 import { InviteShareCard } from '../components/InviteShareCard'
+import { PersonName } from '../components/RankBadge'
 import { ConfirmModal, Modal } from '../components/Modal'
 import { EmptyState, Field, FormError, StatusBadge } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
@@ -14,7 +15,7 @@ import { formatCityState, normalizeHandle } from '../lib/format'
 import { GROUP_CREATION_LIMIT, activeGroupsCreatedBy, isActiveGroup, similarGroups } from '../lib/groups'
 import { api } from '../lib/api'
 import { usePageTitle } from '../lib/usePageTitle'
-import type { FriendSuggestion, GroupInput } from '../types'
+import type { ExplorerStanding, FriendSuggestion, GroupInput } from '../types'
 
 export function FriendsPage() {
   const { user } = useAuth()
@@ -72,6 +73,7 @@ export function FriendsPage() {
       <InviteShareCard />
 
       <FriendSuggestions />
+      <MonthlyExplorers />
 
       <form
         className="card space-y-3 p-4"
@@ -118,7 +120,7 @@ export function FriendsPage() {
               <article key={request.id} className="card flex flex-wrap items-center gap-3 px-4 py-3">
                 {person ? <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} /> : null}
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{name}</p>
+                  <PersonName name={name} rank={person?.rank} />
                   {person ? <p className="text-sm text-muted">@{person.handle}</p> : null}
                 </div>
                 <button
@@ -163,7 +165,7 @@ export function FriendsPage() {
               <article key={request.id} className="card flex items-center gap-3 px-4 py-3">
                 {person ? <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} /> : null}
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{name}</p>
+                  <PersonName name={name} rank={person?.rank} />
                   <p className="text-sm text-muted">{person ? `@${person.handle} · ` : ''}Waiting for them</p>
                 </div>
                 <button
@@ -195,7 +197,7 @@ export function FriendsPage() {
             <article key={friend.id} className="card flex items-center gap-3 px-4 py-3">
               <Avatar name={friend.displayName} color={friend.avatarColor} src={friend.avatarUrl} />
               <div className="min-w-0 flex-1">
-                <p className="font-semibold">{friend.displayName}</p>
+                <PersonName name={friend.displayName} rank={friend.rank} />
                 <p className="text-sm text-muted">@{friend.handle}</p>
               </div>
               <button
@@ -239,6 +241,49 @@ export function FriendsPage() {
   )
 }
 
+function MonthlyExplorers() {
+  const [rows, setRows] = useState<ExplorerStanding[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .listMonthlyExplorers()
+      .then((next) => {
+        if (!cancelled) setRows(next)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(messageFrom(caught))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  if (error) return <FormError message={error} />
+  if (rows.length === 0) return null
+
+  return (
+    <section className="space-y-3" data-testid="monthly-explorers">
+      <h2>This month’s explorers</h2>
+      <p className="text-sm text-muted">Friends who logged a dish at a new restaurant this month.</p>
+      {rows.map((person, index) => (
+        <article key={person.userId} className="card flex items-center gap-3 px-4 py-3">
+          <span className="w-6 text-sm font-semibold text-muted">{index + 1}</span>
+          <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} />
+          <div className="min-w-0 flex-1">
+            <PersonName name={person.displayName} rank={person.rank} />
+            <p className="text-sm text-muted">@{person.handle}</p>
+          </div>
+          <p className="text-sm font-semibold">
+            {person.newSpots} {person.newSpots === 1 ? 'spot' : 'spots'}
+          </p>
+        </article>
+      ))}
+    </section>
+  )
+}
+
 function FriendSuggestions() {
   const data = useData()
   const toast = useToast()
@@ -272,7 +317,7 @@ function FriendSuggestions() {
         <article key={person.id} className="card flex flex-wrap items-center gap-3 px-4 py-3">
           <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} />
           <div className="min-w-0 flex-1">
-            <p className="font-semibold">{person.displayName}</p>
+            <PersonName name={person.displayName} rank={person.rank} />
             <p className="text-sm text-muted">
               @{person.handle} · {person.mutualCount} {person.mutualCount === 1 ? 'friend' : 'friends'} in common
             </p>

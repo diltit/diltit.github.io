@@ -2,6 +2,7 @@ import { ChevronLeft } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
+import { PersonName } from '../components/RankBadge'
 import { ConfirmModal, Modal } from '../components/Modal'
 import { VerdictBadge } from '../components/VerdictBadge'
 import { Chip, EmptyState, Field, FormError, StatusBadge } from '../components/ui'
@@ -197,7 +198,7 @@ export function GroupPage() {
             <article key={member.id} className="card flex flex-wrap items-center gap-3 px-4 py-3">
               {member.profile ? <Avatar name={member.profile.displayName} color={member.profile.avatarColor} src={member.profile.avatarUrl} /> : null}
               <div className="min-w-0 flex-1">
-                <p className="font-semibold">{member.profile?.displayName ?? 'Someone'}</p>
+                <PersonName name={member.profile?.displayName ?? 'Someone'} rank={member.profile?.rank} />
                 {member.profile ? <p className="text-sm text-muted">@{member.profile.handle}</p> : null}
               </div>
               <button type="button" className="btn-primary" data-testid="approve-join" onClick={() => run(() => data.reviewJoinRequest(member.id, 'approved'), 'Request approved')}>
@@ -365,7 +366,7 @@ function MemberRow({
     <article className="card flex flex-wrap items-center gap-3 px-4 py-3">
       {person ? <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} /> : null}
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">{person?.displayName ?? 'Member'}{isYou ? ' (you)' : ''}</p>
+        <PersonName name={`${person?.displayName ?? 'Member'}${isYou ? ' (you)' : ''}`} rank={person?.rank} />
         {person ? <p className="text-sm text-muted">@{person.handle}</p> : null}
       </div>
       <StatusBadge kind={member.role === 'admin' ? 'admin' : 'member'} />

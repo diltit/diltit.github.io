@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
+import { RankBadge } from '../components/RankBadge'
 import { Mark } from '../components/Mark'
 import { EmptyState, FormError } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
@@ -103,7 +104,11 @@ export function InvitePage() {
           {inviter ? <Avatar name={inviter.displayName} color={inviter.avatarColor} src={inviter.avatarUrl} size="lg" /> : null}
           <div>
             <h1 className="text-3xl">{inviter ? `${inviter.displayName} invited you` : 'Opening invite…'}</h1>
-            {inviter ? <p className="text-muted">@{inviter.handle}</p> : null}
+            {inviter ? (
+              <p className="flex items-center gap-2 text-muted">
+                @{inviter.handle} <RankBadge rank={inviter.rank} />
+              </p>
+            ) : null}
           </div>
         </div>
         <p className="text-sm leading-relaxed text-muted">

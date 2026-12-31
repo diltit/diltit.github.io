@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import { messageFrom } from '../lib/errors'
 import type {
   DishInput,
+  DishSaveResult,
   FoodGroup,
   Friendship,
   GroupInput,
@@ -30,7 +31,11 @@ interface DataValue extends Snapshot {
   refresh: (parts?: SnapshotPart[]) => Promise<void>
   saveRestaurant: (input: RestaurantInput, id?: string) => Promise<Restaurant>
   deleteRestaurant: (id: string) => Promise<void>
-  saveDish: (input: DishInput, id?: string) => Promise<void>
+  saveDish: (input: DishInput, id?: string) => Promise<DishSaveResult>
+  linkDishRecommendation: (dishId: string, kind: 'direct' | 'group', recommendationId: string) => Promise<void>
+  thankRecommender: (dishId: string) => Promise<void>
+  markNotificationRead: (id: string) => Promise<void>
+  markAllNotificationsRead: () => Promise<void>
   deleteDish: (id: string) => Promise<void>
   sendFriendRequest: (handle: string) => Promise<void>
   sendFriendRequestToUser: (userId: string) => Promise<void>
@@ -92,6 +97,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setLoadError(null)
     setLoaded(!userId)
     void refresh()
+  }, [userId, refresh])
+
+  useEffect(() => {
+    if (!userId) return
+    const tick = () => {
+      void refresh(['notifications'])
+    }
+    const timer = window.setInterval(tick, 45000)
+    window.addEventListener('focus', tick)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', tick)
+    }
   }, [userId, refresh])
 
   const saveRestaurant = useCallback(
@@ -166,8 +184,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
       refresh,
       saveRestaurant,
       deleteRestaurant: (id) => run(() => api.deleteRestaurant(id), ['restaurants', 'dishes', 'recommendations', 'wantToTry', 'groupRecommendations']),
-      saveDish: (input, id) => run(() => api.saveDish(input, id), ['dishes']),
-      deleteDish: (id) => run(() => api.deleteDish(id), ['dishes', 'recommendations', 'groupRecommendations']),
+      saveDish: async (input, id) => {
+        const result = await api.saveDish(input, id)
+        await refresh(['dishes', 'notifications'])
+        return result
+      },
+      linkDishRecommendation: (dishId, kind, recommendationId) =>
+        run(() => api.linkDishRecommendation(dishId, kind, recommendationId), ['dishes', 'notifications']),
+      thankRecommender: (dishId) => run(() => api.thankRecommender(dishId), ['dishes', 'notifications']),
+      markNotificationRead: (id) => run(() => api.markNotificationRead(id), ['notifications']),
+      markAllNotificationsRead: () => run(() => api.markAllNotificationsRead(), ['notifications']),
+      deleteDish: (id) => run(() => api.deleteDish(id), ['dishes', 'recommendations', 'groupRecommendations', 'notifications']),
       sendFriendRequest: (handle) => run(() => api.sendFriendRequest(handle), ['friendships']),
       sendFriendRequestToUser: (userId) => run(() => api.sendFriendRequestToUser(userId), ['friendships']),
       acceptFriendRequest: (id) => run(() => api.acceptFriendRequest(id), ['friendships', 'dishes']),
@@ -225,5 +252,6 @@ function mergeSnapshot(current: Snapshot, next: Snapshot, parts: SnapshotPart[])
     groups: parts.includes('groups') ? next.groups : current.groups,
     groupMembers: parts.includes('groupMembers') ? next.groupMembers : current.groupMembers,
     groupRecommendations: parts.includes('groupRecommendations') ? next.groupRecommendations : current.groupRecommendations,
+    notifications: parts.includes('notifications') ? next.notifications : current.notifications,
   }
 }

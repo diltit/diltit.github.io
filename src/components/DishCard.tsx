@@ -14,6 +14,7 @@ export function DishCard({
   onDelete,
   onRecommend,
   onSave,
+  onThank,
 }: {
   dish: DishEntry
   showRestaurant?: boolean
@@ -23,6 +24,7 @@ export function DishCard({
   onDelete?: () => void
   onRecommend?: () => void
   onSave?: () => void
+  onThank?: () => void
 }) {
   return (
     <article className="card px-4 py-4">
@@ -53,8 +55,18 @@ export function DishCard({
         </div>
       ) : null}
       {dish.notes ? <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-ink/90">{dish.notes}</p> : null}
-      {onEdit || onDelete || onRecommend || onSave ? (
+      {dish.recommender && !dish.thankedAt && onThank ? (
+        <p className="mt-3 text-sm text-muted">
+          {dish.recommender.displayName} recommended this.
+        </p>
+      ) : null}
+      {onEdit || onDelete || onRecommend || onSave || onThank ? (
         <div className="mt-3 flex flex-wrap gap-2">
+          {onThank ? (
+            <button type="button" className="btn-primary" data-testid="dish-thank-you" onClick={onThank}>
+              Thank you
+            </button>
+          ) : null}
           {onRecommend ? (
             <button type="button" className="btn-secondary" onClick={onRecommend}>
               Recommend

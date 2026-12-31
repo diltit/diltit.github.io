@@ -2,7 +2,13 @@ import type {
   AdminDashboard,
   AdminGroupAction,
   AppApi,
+  AppNotification,
   DishEntry,
+  DishSaveResult,
+  ExplorerStanding,
+  NotificationKind,
+  RankId,
+  RecMatch,
   FoodGroup,
   Friendship,
   GroupMember,
@@ -23,6 +29,7 @@ import { normalizeHandle } from './format'
 import { requireClient } from './supabaseClient'
 import { invitePath, normalizeInviteToken, readPendingInvite } from './invites'
 import { escapeIlike, sameRestaurantPlace } from './restaurants'
+import { clearRecommendationMatch, matchingRecommendations, restaurantRecsForPrompt, type RecCandidate } from './rewards'
 import { validateDish, validateEmail, validateGroup, validateGroupRecommendation, validatePassword, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
 import type { AuthChange, SnapshotPart } from '../types'
 
@@ -34,6 +41,8 @@ interface ProfileRow {
   avatar_url?: string | null
   is_admin?: boolean | null
   created_at?: string
+  rank?: string | null
+  points?: number | null
 }
 
 interface RestaurantRow {
@@ -65,8 +74,13 @@ interface DishRow {
   tried_at: string
   created_at: string
   updated_at: string
+  matched_recommendation_id?: string | null
+  matched_group_recommendation_id?: string | null
+  recommender_id?: string | null
+  thanked_at?: string | null
   author?: ProfileRow | ProfileRow[] | null
   restaurant?: RestaurantRow | RestaurantRow[] | null
+  recommender?: ProfileRow | ProfileRow[] | null
 }
 
 interface FriendshipRow {
@@ -144,11 +158,17 @@ interface GroupRecommendationRow {
 
 type BriefRestaurantRow = Pick<RestaurantRow, 'id' | 'name' | 'cuisine' | 'city' | 'state' | 'neighborhood'>
 
-const profileEmbed = 'id, display_name, handle, avatar_color, avatar_url'
+const profileEmbed = 'id, display_name, handle, avatar_color, avatar_url, rank, points'
 const restaurantColumns = 'id, created_by, name, cuisine, city, state, neighborhood, notes, latitude, longitude, created_at, updated_at'
-const profileColumns = 'id, display_name, handle, avatar_color, avatar_url, created_at'
+const profileColumns = 'id, display_name, handle, avatar_color, avatar_url, created_at, rank, points'
 const groupColumns = 'id, created_by, name, description, city, state, archived_at, created_at, updated_at'
 const briefRestaurantColumns = 'id, name, cuisine, city, state, neighborhood'
+
+const RANKS: RankId[] = ['Taster', 'Regular', 'Foodie', 'Connoisseur', 'Critic', 'DILT Legend']
+
+function asRank(value: string | null | undefined): RankId {
+  return RANKS.includes(value as RankId) ? (value as RankId) : 'Taster'
+}
 
 function one<T>(value: T | T[] | null | undefined): T | null {
   if (Array.isArray(value)) return value[0] ?? null
@@ -163,6 +183,8 @@ function mapPublic(row: ProfileRow | null): PublicProfile | undefined {
     handle: row.handle,
     avatarColor: row.avatar_color,
     avatarUrl: row.avatar_url ?? null,
+    rank: asRank(row.rank),
+    points: typeof row.points === 'number' ? row.points : 0,
   }
 }
 
@@ -176,6 +198,8 @@ function mapProfile(row: ProfileRow, email?: string): Profile {
     avatarUrl: row.avatar_url ?? null,
     isAdmin: Boolean(row.is_admin),
     createdAt: row.created_at ?? new Date().toISOString(),
+    rank: asRank(row.rank),
+    points: typeof row.points === 'number' ? row.points : 0,
   }
 }
 
@@ -267,8 +291,13 @@ function mapDish(row: DishRow): DishEntry {
     triedAt: row.tried_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    matchedRecommendationId: row.matched_recommendation_id ?? null,
+    matchedGroupRecommendationId: row.matched_group_recommendation_id ?? null,
+    recommenderId: row.recommender_id ?? null,
+    thankedAt: row.thanked_at ?? null,
     author: mapPublic(one(row.author)),
     restaurant: restaurant ? mapRestaurant(restaurant) : undefined,
+    recommender: mapPublic(one(row.recommender)),
   }
 }
 
@@ -548,7 +577,7 @@ export const supabaseApi = {
   async loadSnapshot(parts) {
     const client = requireClient()
     await currentUser()
-    const [restaurants, dishes, friendships, recommendations, wantToTry, groups, groupMembers, groupRecommendations] =
+    const [restaurants, dishes, friendships, recommendations, wantToTry, groups, groupMembers, groupRecommendations, notifications] =
       await Promise.all([
         wants(parts, 'restaurants')
           ? fetchAllRows<RestaurantRow>((from, to) =>
@@ -566,7 +595,9 @@ export const supabaseApi = {
                 .from('dish_entries')
                 .select(`
           id, user_id, restaurant_id, dish_name, category, verdict, rating, must_order_again, notes, tried_at, created_at, updated_at,
+          matched_recommendation_id, matched_group_recommendation_id, recommender_id, thanked_at,
           author:profiles!dish_entries_user_id_fkey (${profileEmbed}),
+          recommender:profiles!dish_entries_recommender_id_fkey (${profileEmbed}),
           restaurant:restaurants!dish_entries_restaurant_id_fkey (${restaurantColumns})
         `)
                 .order('tried_at', { ascending: false })
@@ -649,6 +680,16 @@ export const supabaseApi = {
                 .range(from, to),
             )
           : Promise.resolve([] as GroupRecommendationRow[]),
+        wants(parts, 'notifications')
+          ? fetchAllRows<NotificationRow>((from, to) =>
+              client
+                .from('notifications')
+                .select(`id, user_id, kind, title, body, actor_id, payload, read_at, created_at, actor:profiles!notifications_actor_id_fkey (${profileEmbed})`)
+                .order('created_at', { ascending: false })
+                .order('id', { ascending: true })
+                .range(from, to),
+            )
+          : Promise.resolve([] as NotificationRow[]),
       ])
     const snapshot: Snapshot = {
       restaurants: restaurants.map(mapRestaurant),
@@ -659,6 +700,7 @@ export const supabaseApi = {
       groups: groups.map(mapGroup),
       groupMembers: groupMembers.map(mapGroupMember),
       groupRecommendations: groupRecommendations.map(mapGroupRecommendation),
+      notifications: notifications.map(mapNotification),
     }
     return snapshot
   },
@@ -723,10 +765,55 @@ export const supabaseApi = {
       const { data, error } = await client.from('dish_entries').update(payload).eq('id', id).eq('user_id', me.id).select('id')
       if (error) throw new AppError(friendlyError(error))
       if (!data || data.length === 0) throw new AppError('You can only edit a dish you logged.')
-      return
+      return { id, match: null, nearbyRecs: [] }
     }
-    const { error } = await client.from('dish_entries').insert({ ...payload, user_id: me.id })
+    const { data, error } = await client
+      .from('dish_entries')
+      .insert({ ...payload, user_id: me.id })
+      .select('id, restaurant_id, dish_name, matched_recommendation_id, matched_group_recommendation_id, recommender_id, created_at')
+      .single()
     if (error) throw new AppError(friendlyError(error))
+    return dishSaveResultFromRow(client, me.id, data as DishRow)
+  },
+
+  async linkDishRecommendation(dishId, kind, recommendationId) {
+    const client = requireClient()
+    await currentUser()
+    const { error } = await client.rpc('link_dish_recommendation', {
+      p_dish_id: dishId,
+      p_kind: kind,
+      p_recommendation_id: recommendationId,
+    })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async thankRecommender(dishId) {
+    const client = requireClient()
+    await currentUser()
+    const { error } = await client.rpc('thank_recommender', { p_dish_id: dishId })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async markNotificationRead(id) {
+    const client = requireClient()
+    await currentUser()
+    const { error } = await client.rpc('mark_notification_read', { p_id: id })
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async markAllNotificationsRead() {
+    const client = requireClient()
+    await currentUser()
+    const { error } = await client.rpc('mark_all_notifications_read')
+    if (error) throw new AppError(friendlyError(error))
+  },
+
+  async listMonthlyExplorers() {
+    const client = requireClient()
+    await currentUser()
+    const { data, error } = await client.rpc('friends_monthly_explorers')
+    if (error) throw new AppError(friendlyError(error))
+    return (Array.isArray(data) ? data : []).map(mapExplorer).filter((item): item is ExplorerStanding => item !== null)
   },
 
   async deleteDish(id) {
@@ -1151,6 +1238,8 @@ function mapInviteProfile(raw: unknown): PublicProfile | null {
     handle: row.handle,
     avatarColor: typeof row.avatar_color === 'string' ? row.avatar_color : '#9E3F22',
     avatarUrl: typeof row.avatar_url === 'string' ? row.avatar_url : null,
+    rank: asRank(typeof row.rank === 'string' ? row.rank : null),
+    points: typeof row.points === 'number' ? row.points : 0,
   }
 }
 
@@ -1161,6 +1250,110 @@ function mapInviteAccept(raw: unknown): InviteAcceptResult {
   return {
     status: allowed.includes(status as InviteAcceptStatus) ? (status as InviteAcceptStatus) : 'invalid',
     inviter: mapInviteProfile(data.inviter),
+  }
+}
+
+interface NotificationRow {
+  id: string
+  user_id: string
+  kind: string
+  title: string
+  body: string
+  actor_id: string | null
+  payload: Record<string, unknown> | null
+  read_at: string | null
+  created_at: string
+  actor?: ProfileRow | ProfileRow[] | null
+}
+
+const NOTIFICATION_KINDS: NotificationKind[] = [
+  'rec_tried',
+  'kudos',
+  'rank_up',
+  'friend_accepted',
+  'invite_accepted',
+  'group_join_accepted',
+]
+
+function mapNotification(row: NotificationRow): AppNotification {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    kind: NOTIFICATION_KINDS.includes(row.kind as NotificationKind) ? (row.kind as NotificationKind) : 'rank_up',
+    title: row.title,
+    body: row.body ?? '',
+    actorId: row.actor_id,
+    payload: row.payload ?? {},
+    readAt: row.read_at,
+    createdAt: row.created_at,
+    actor: mapPublic(one(row.actor)),
+  }
+}
+
+function mapExplorer(raw: unknown): ExplorerStanding | null {
+  if (!raw || typeof raw !== 'object') return null
+  const row = raw as Record<string, unknown>
+  if (typeof row.user_id !== 'string' || typeof row.display_name !== 'string') return null
+  return {
+    userId: row.user_id,
+    displayName: row.display_name,
+    handle: typeof row.handle === 'string' ? row.handle : '',
+    avatarColor: typeof row.avatar_color === 'string' ? row.avatar_color : '#9E3F22',
+    avatarUrl: typeof row.avatar_url === 'string' ? row.avatar_url : null,
+    rank: asRank(typeof row.rank === 'string' ? row.rank : null),
+    points: Number(row.points ?? 0),
+    newSpots: Number(row.new_spots ?? 0),
+  }
+}
+
+async function dishSaveResultFromRow(
+  client: ReturnType<typeof requireClient>,
+  userId: string,
+  row: DishRow,
+): Promise<DishSaveResult> {
+  const [direct, group] = await Promise.all([
+    client.from('recommendations').select('id, from_user_id, restaurant_id, dish_name, created_at').eq('to_user_id', userId),
+    client.from('group_recommendations').select('id, from_user_id, restaurant_id, dish_name, created_at'),
+  ])
+  raise(direct.error)
+  raise(group.error)
+  const candidates: RecCandidate[] = [
+    ...((direct.data ?? []) as { id: string; from_user_id: string; restaurant_id: string; dish_name: string; created_at: string }[]).map(
+      (item) => ({
+        id: item.id,
+        kind: 'direct' as const,
+        fromUserId: item.from_user_id,
+        restaurantId: item.restaurant_id,
+        dishName: item.dish_name,
+        createdAt: item.created_at,
+      }),
+    ),
+    ...((group.data ?? []) as { id: string; from_user_id: string; restaurant_id: string; dish_name: string; created_at: string }[]).map(
+      (item) => ({
+        id: item.id,
+        kind: 'group' as const,
+        fromUserId: item.from_user_id,
+        restaurantId: item.restaurant_id,
+        dishName: item.dish_name,
+        createdAt: item.created_at,
+      }),
+    ),
+  ]
+  const input = { userId, restaurantId: row.restaurant_id, dishName: row.dish_name }
+  const matchedId = row.matched_recommendation_id ?? row.matched_group_recommendation_id
+  const matched = matchedId ? candidates.find((item) => item.id === matchedId) ?? matchingRecommendations(candidates, input)[0] : clearRecommendationMatch(candidates, input)
+  const toMatch = (item: RecCandidate): RecMatch => ({
+    kind: item.kind,
+    recommendationId: item.id,
+    recommenderId: item.fromUserId,
+    dishName: item.dishName,
+    restaurantId: item.restaurantId,
+    createdAt: item.createdAt,
+  })
+  return {
+    id: row.id,
+    match: matched ? toMatch(matched) : null,
+    nearbyRecs: matched ? [] : restaurantRecsForPrompt(candidates, input).map(toMatch),
   }
 }
 

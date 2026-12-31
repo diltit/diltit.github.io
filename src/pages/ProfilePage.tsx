@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
 import { InviteShareCard } from '../components/InviteShareCard'
+import { RankProgress } from '../components/RankProgress'
 import { ConfirmModal } from '../components/Modal'
 import { Field, FormError } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
@@ -31,6 +32,10 @@ export function ProfilePage() {
   const [confirmReset, setConfirmReset] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   usePageTitle('You')
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
 
   if (!user) return null
 
@@ -111,6 +116,7 @@ export function ProfilePage() {
           }}
         />
       </div>
+      <RankProgress points={user.points ?? 0} />
       <form
         className="space-y-4"
         noValidate

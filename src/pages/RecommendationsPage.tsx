@@ -8,6 +8,7 @@ import { isOnWantList } from '../lib/search'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { Recommendation } from '../types'
 import { Avatar } from '../components/Avatar'
+import { PersonName } from '../components/RankBadge'
 import { EmptyState } from '../components/ui'
 import { DiscoverPanel } from './DiscoverPanel'
 
@@ -210,7 +211,7 @@ function RecommendationCard({
             </>
           ) : (
             <>
-              <span className="font-semibold text-ink">{who}</span> {lead}
+              <PersonName name={who} rank={person?.rank} className="text-ink" /> {lead}
             </>
           )}
           {' · '}

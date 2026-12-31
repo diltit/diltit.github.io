@@ -7,6 +7,8 @@ import { demoMode } from '../lib/config'
 import { cx } from '../lib/format'
 import { Avatar } from './Avatar'
 import { Mark } from './Mark'
+import { NotificationBell } from './NotificationBell'
+import { RankBadge } from './RankBadge'
 import { UpdateBanner } from './UpdateBanner'
 
 const DISMISS_KEY = 'diltit.demoBanner.dismissed'
@@ -48,6 +50,7 @@ export function AppShell({ showNav, children }: { showNav: boolean; children: Re
                     Admin
                   </Link>
                 ) : null}
+                <NotificationBell />
                 <Link to="/profile" aria-label="Your profile" data-testid="header-avatar">
                   <Avatar name={user.displayName} color={user.avatarColor} src={user.avatarUrl} size="sm" />
                 </Link>
@@ -119,10 +122,13 @@ function Sidebar({ recs, friends }: { recs: number; friends: number }) {
   const { user } = useAuth()
   return (
     <aside className="sticky top-0 hidden h-screen flex-col border-r border-line bg-cream/80 px-4 py-6 lg:flex">
-      <Link to="/" className="flex items-center gap-2.5 px-2">
-        <Mark className="h-11 w-11" />
-        <span className="font-serif text-lg leading-tight">Did I Like That?</span>
-      </Link>
+      <div className="flex items-center justify-between gap-2 px-2">
+        <Link to="/" className="flex items-center gap-2.5">
+          <Mark className="h-11 w-11" />
+          <span className="font-serif text-lg leading-tight">Did I Like That?</span>
+        </Link>
+        <NotificationBell />
+      </div>
       <nav className="mt-8 flex flex-col gap-1" aria-label="Primary">
         <SideLink to="/" label="Home" icon={House} end />
         <SideLink to="/restaurants" label="Restaurants" icon={UtensilsCrossed} />
@@ -136,7 +142,10 @@ function Sidebar({ recs, friends }: { recs: number; friends: number }) {
         <Link to="/profile" className="mt-auto flex items-center gap-3 rounded-2xl px-2 py-2 hover:bg-ink/5" data-testid="sidebar-avatar">
           <Avatar name={user.displayName} color={user.avatarColor} src={user.avatarUrl} />
           <span className="min-w-0">
-            <span className="block truncate text-sm font-semibold">{user.displayName}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-sm font-semibold">{user.displayName}</span>
+              <RankBadge rank={user.rank} />
+            </span>
             <span className="block truncate text-xs text-muted">@{user.handle}</span>
           </span>
         </Link>
