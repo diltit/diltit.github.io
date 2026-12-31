@@ -54,5 +54,8 @@ describe('schema guards', () => {
     expect(migration009).toContain("set search_path = ''")
     expect(migration009).not.toContain('grant insert on table public.point_ledger')
     expect(migration009).not.toContain('grant update on table public.point_ledger')
+    expect(migration009).toContain('drop function if exists public.lookup_friend_invite(text);')
+    expect(migration009).toContain('drop function if exists public.people_you_may_know();')
+    expect(migration009).toContain('grant execute on function public.lookup_friend_invite(text) to anon, authenticated, service_role')
   })
 })

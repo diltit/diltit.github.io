@@ -1607,7 +1607,9 @@ returns table (
   display_name text,
   handle text,
   avatar_color text,
-  avatar_url text
+  avatar_url text,
+  rank text,
+  points integer
 )
 language plpgsql
 stable
@@ -1622,7 +1624,7 @@ begin
   end if;
 
   return query
-  select p.id, p.display_name, p.handle, p.avatar_color, p.avatar_url
+  select p.id, p.display_name, p.handle, p.avatar_color, p.avatar_url, p.rank, p.points
   from public.friend_invites i
   join public.profiles p on p.id = i.user_id
   where i.token = clean;
@@ -1705,6 +1707,8 @@ returns table (
   handle text,
   avatar_color text,
   avatar_url text,
+  rank text,
+  points integer,
   mutual_count integer
 )
 language plpgsql
@@ -1767,6 +1771,8 @@ begin
     p.handle,
     p.avatar_color,
     p.avatar_url,
+    p.rank,
+    p.points,
     r.mutual_count
   from ranked r
   join public.profiles p on p.id = r.candidate_id
@@ -3120,6 +3126,8 @@ grant select (id, display_name, handle, avatar_color, avatar_url, created_at, up
 grant update (display_name, handle, avatar_color, avatar_url) on public.profiles to authenticated;
 
 -- Keep invite lookup and suggestions returning public profile fields, now including rank and points.
+-- Postgres cannot change a function's OUT columns with CREATE OR REPLACE, so drop first.
+drop function if exists public.lookup_friend_invite(text);
 create or replace function public.lookup_friend_invite(p_token text)
 returns table (
   id uuid,
@@ -3150,6 +3158,7 @@ begin
 end;
 $$;
 
+drop function if exists public.people_you_may_know();
 create or replace function public.people_you_may_know()
 returns table (
   id uuid,

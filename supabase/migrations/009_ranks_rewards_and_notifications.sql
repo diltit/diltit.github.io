@@ -1249,6 +1249,8 @@ grant select (id, display_name, handle, avatar_color, avatar_url, created_at, up
 grant update (display_name, handle, avatar_color, avatar_url) on public.profiles to authenticated;
 
 -- Keep invite lookup and suggestions returning public profile fields, now including rank and points.
+-- Postgres cannot change a function's OUT columns with CREATE OR REPLACE, so drop first.
+drop function if exists public.lookup_friend_invite(text);
 create or replace function public.lookup_friend_invite(p_token text)
 returns table (
   id uuid,
@@ -1279,6 +1281,7 @@ begin
 end;
 $$;
 
+drop function if exists public.people_you_may_know();
 create or replace function public.people_you_may_know()
 returns table (
   id uuid,
