@@ -57,20 +57,23 @@ const recs: RecCandidate[] = [
 
 describe('ranks', () => {
   it('maps points onto the food ranks in order', () => {
-    expect(rankForPoints(0)).toBe('Taster')
-    expect(rankForPoints(39)).toBe('Taster')
-    expect(rankForPoints(40)).toBe('Regular')
-    expect(rankForPoints(120)).toBe('Foodie')
-    expect(rankForPoints(280)).toBe('Connoisseur')
-    expect(rankForPoints(520)).toBe('Critic')
-    expect(rankForPoints(900)).toBe('DILT Legend')
+    expect(rankForPoints(0)).toBeNull()
+    expect(rankForPoints(39)).toBeNull()
+    expect(rankForPoints(40)).toBe('Taster')
+    expect(rankForPoints(119)).toBe('Taster')
+    expect(rankForPoints(120)).toBe('Regular')
+    expect(rankForPoints(280)).toBe('Foodie')
+    expect(rankForPoints(500)).toBe('Connoisseur')
+    expect(rankForPoints(750)).toBe('Critic')
+    expect(rankForPoints(1000)).toBe('DILT Legend')
     expect(RANKS.map((rank) => rank.id)).toEqual(['Taster', 'Regular', 'Foodie', 'Connoisseur', 'Critic', 'DILT Legend'])
   })
 
-  it('reports progress toward the next rank', () => {
-    expect(rankProgress(40)).toMatchObject({ rank: 'Regular', nextRank: 'Foodie', remaining: 80, nextAt: 120 })
-    expect(rankProgress(900).nextRank).toBeNull()
-    expect(rankProgress(900).ratio).toBe(1)
+  it('reports progress toward Taster before the first rank, then toward later ranks', () => {
+    expect(rankProgress(12)).toMatchObject({ rank: null, nextRank: 'Taster', remaining: 28, nextAt: 40, points: 12 })
+    expect(rankProgress(40)).toMatchObject({ rank: 'Taster', nextRank: 'Regular', remaining: 80, nextAt: 120 })
+    expect(rankProgress(1000).nextRank).toBeNull()
+    expect(rankProgress(1000).ratio).toBe(1)
   })
 })
 
@@ -160,6 +163,10 @@ describe('reward SQL stays aligned with the editable rules', () => {
     for (const rank of RANKS) {
       expect(migration).toContain(`('${rank.id}', ${rank.minPoints})`)
     }
+    expect(migration).toContain('rank is null or rank in')
+    expect(migration).toContain('previous_rank is null')
+    expect(schema).toContain("('Taster', 40)")
+    expect(schema).toContain("('DILT Legend', 1000)")
     expect(migration).toContain(`dish_log integer not null default ${REWARD_RULES.dishLog}`)
     expect(migration).toContain(`daily_dish_cap integer not null default ${REWARD_RULES.dailyDishCap}`)
     expect(migration).toContain('revoke all on table public.point_ledger from anon, authenticated')

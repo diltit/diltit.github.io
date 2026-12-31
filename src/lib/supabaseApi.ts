@@ -166,8 +166,8 @@ const briefRestaurantColumns = 'id, name, cuisine, city, state, neighborhood'
 
 const RANKS: RankId[] = ['Taster', 'Regular', 'Foodie', 'Connoisseur', 'Critic', 'DILT Legend']
 
-function asRank(value: string | null | undefined): RankId {
-  return RANKS.includes(value as RankId) ? (value as RankId) : 'Taster'
+function asRank(value: string | null | undefined): RankId | null {
+  return RANKS.includes(value as RankId) ? (value as RankId) : null
 }
 
 function one<T>(value: T | T[] | null | undefined): T | null {

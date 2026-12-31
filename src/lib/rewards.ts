@@ -29,17 +29,17 @@ export const REWARD_RULES = {
 } as const
 
 export const RANKS: { id: RankId; minPoints: number }[] = [
-  { id: 'Taster', minPoints: 0 },
-  { id: 'Regular', minPoints: 40 },
-  { id: 'Foodie', minPoints: 120 },
-  { id: 'Connoisseur', minPoints: 280 },
-  { id: 'Critic', minPoints: 520 },
-  { id: 'DILT Legend', minPoints: 900 },
+  { id: 'Taster', minPoints: 40 },
+  { id: 'Regular', minPoints: 120 },
+  { id: 'Foodie', minPoints: 280 },
+  { id: 'Connoisseur', minPoints: 500 },
+  { id: 'Critic', minPoints: 750 },
+  { id: 'DILT Legend', minPoints: 1000 },
 ]
 
-export function rankForPoints(points: number): RankId {
+export function rankForPoints(points: number): RankId | null {
   const safe = Math.max(0, Math.floor(points))
-  let current: RankId = 'Taster'
+  let current: RankId | null = null
   for (const rank of RANKS) {
     if (safe >= rank.minPoints) current = rank.id
   }
@@ -52,7 +52,7 @@ export function nextRank(points: number): { id: RankId; minPoints: number } | nu
 }
 
 export function rankProgress(points: number): {
-  rank: RankId
+  rank: RankId | null
   points: number
   nextRank: RankId | null
   nextAt: number | null
@@ -62,7 +62,7 @@ export function rankProgress(points: number): {
   const safe = Math.max(0, Math.floor(points))
   const rank = rankForPoints(safe)
   const upcoming = nextRank(safe)
-  const currentMin = RANKS.find((item) => item.id === rank)?.minPoints ?? 0
+  const currentMin = rank ? (RANKS.find((item) => item.id === rank)?.minPoints ?? 0) : 0
   if (!upcoming) {
     return { rank, points: safe, nextRank: null, nextAt: null, remaining: 0, ratio: 1 }
   }

@@ -11,7 +11,8 @@ const tones: Record<RankId, string> = {
 }
 
 export function RankBadge({ rank, className }: { rank?: RankId | null; className?: string }) {
-  const label = rank ?? 'Taster'
+  if (!rank) return null
+  const label = rank
   return (
     <span
       className={cx(
@@ -39,7 +40,7 @@ export function PersonName({
   return (
     <span className={cx('inline-flex min-w-0 items-center gap-1.5', className)}>
       <span className="truncate font-semibold">{name}</span>
-      <RankBadge rank={rank} />
+      {rank ? <RankBadge rank={rank} /> : null}
     </span>
   )
 }

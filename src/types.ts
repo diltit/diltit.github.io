@@ -18,7 +18,7 @@ export interface PublicProfile {
   handle: string
   avatarColor: string
   avatarUrl: string | null
-  rank?: RankId
+  rank?: RankId | null
   points?: number
 }
 
@@ -100,7 +100,7 @@ export interface ExplorerStanding {
   handle: string
   avatarColor: string
   avatarUrl: string | null
-  rank: RankId
+  rank: RankId | null
   points: number
   newSpots: number
 }

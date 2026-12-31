@@ -9,7 +9,7 @@ export function RankProgress({ points }: { points: number }) {
         <div>
           <p className="text-sm text-muted">Your rank</p>
           <div className="mt-1 flex items-center gap-2">
-            <p className="font-serif text-2xl">{progress.rank}</p>
+            <p className="font-serif text-2xl">{progress.rank ?? 'No rank yet'}</p>
             <RankBadge rank={progress.rank} />
           </div>
         </div>
@@ -21,9 +21,11 @@ export function RankProgress({ points }: { points: number }) {
         <div className="h-full rounded-full bg-ember" style={{ width: `${Math.round(progress.ratio * 100)}%` }} />
       </div>
       <p className="text-sm text-muted">
-        {progress.nextRank
-          ? `${progress.remaining} points to ${progress.nextRank}.`
-          : 'You reached DILT Legend. Keep recommending the dishes worth repeating.'}
+        {progress.rank == null && progress.nextRank && progress.nextAt
+          ? `${progress.points} / ${progress.nextAt} points to ${progress.nextRank}`
+          : progress.nextRank
+            ? `${progress.remaining} points to ${progress.nextRank}.`
+            : 'You reached DILT Legend. Keep recommending the dishes worth repeating.'}
       </p>
     </section>
   )

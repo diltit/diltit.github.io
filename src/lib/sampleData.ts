@@ -14,7 +14,7 @@ export interface DemoUser {
   isAdmin: boolean
   createdAt: string
   points: number
-  rank: RankId
+  rank: RankId | null
 }
 
 export interface DemoState {
@@ -269,7 +269,7 @@ function user(
     isAdmin,
     createdAt: daysAgoTimestamp(daysAgo),
     points: 0,
-    rank: 'Taster',
+    rank: null,
   }
 }
 

@@ -42,32 +42,32 @@ create table if not exists private.rank_thresholds (
 );
 
 insert into private.rank_thresholds (rank, min_points) values
-  ('Taster', 0),
-  ('Regular', 40),
-  ('Foodie', 120),
-  ('Connoisseur', 280),
-  ('Critic', 520),
-  ('DILT Legend', 900)
+  ('Taster', 40),
+  ('Regular', 120),
+  ('Foodie', 280),
+  ('Connoisseur', 500),
+  ('Critic', 750),
+  ('DILT Legend', 1000)
 on conflict (rank) do update set min_points = excluded.min_points;
 
 alter table public.profiles add column if not exists points integer;
 alter table public.profiles add column if not exists rank text;
 update public.profiles set points = 0 where points is null;
-update public.profiles set rank = 'Taster' where rank is null;
 alter table public.profiles alter column points set default 0;
-alter table public.profiles alter column rank set default 'Taster';
+alter table public.profiles alter column rank set default null;
 alter table public.profiles alter column points set not null;
-alter table public.profiles alter column rank set not null;
+alter table public.profiles alter column rank drop not null;
 
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'profiles_points_nonnegative') then
     alter table public.profiles add constraint profiles_points_nonnegative check (points >= 0);
   end if;
-  if not exists (select 1 from pg_constraint where conname = 'profiles_rank_check') then
-    alter table public.profiles
-      add constraint profiles_rank_check check (rank in ('Taster', 'Regular', 'Foodie', 'Connoisseur', 'Critic', 'DILT Legend'));
-  end if;
+  alter table public.profiles drop constraint if exists profiles_rank_check;
+  alter table public.profiles
+    add constraint profiles_rank_check check (
+      rank is null or rank in ('Taster', 'Regular', 'Foodie', 'Connoisseur', 'Critic', 'DILT Legend')
+    );
 end $$;
 
 alter table public.dish_entries add column if not exists matched_recommendation_id uuid references public.recommendations (id) on delete set null;
@@ -174,7 +174,7 @@ begin
     total := 0;
   end if;
 
-  next_rank := coalesce(private.rank_for_points(total), 'Taster');
+  next_rank := private.rank_for_points(total);
 
   select p.rank, p.display_name into previous_rank, display
   from public.profiles p
@@ -186,12 +186,15 @@ begin
   where id = p_user_id;
 
   if p_notify
-     and previous_rank is not null
+     and next_rank is not null
      and previous_rank is distinct from next_rank
      and (
-       select t.min_points from private.rank_thresholds t where t.rank = next_rank
-     ) > (
-       select t.min_points from private.rank_thresholds t where t.rank = previous_rank
+       previous_rank is null
+       or (
+         select t.min_points from private.rank_thresholds t where t.rank = next_rank
+       ) > (
+         select t.min_points from private.rank_thresholds t where t.rank = previous_rank
+       )
      ) then
     insert into public.notifications (user_id, kind, title, body, payload)
     values (
@@ -1177,7 +1180,7 @@ begin
   perform private.mark_internal_rewards();
 
   delete from public.point_ledger;
-  update public.profiles set points = 0, rank = 'Taster';
+  update public.profiles set points = 0, rank = null;
   update public.dish_entries
   set matched_recommendation_id = null,
       matched_group_recommendation_id = null,

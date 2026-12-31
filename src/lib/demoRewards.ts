@@ -33,7 +33,7 @@ export interface DemoRewardUser {
   avatarColor: string
   avatarUrl: string | null
   points: number
-  rank: RankId
+  rank: RankId | null
 }
 
 export interface DemoRewardState {
@@ -115,11 +115,11 @@ function notify(
   })
 }
 
-export function recomputeDemoRewards(state: DemoRewardState, options?: { notifyRankUps?: boolean; previousRanks?: Map<string, RankId> }) {
+export function recomputeDemoRewards(state: DemoRewardState, options?: { notifyRankUps?: boolean; previousRanks?: Map<string, RankId | null> }) {
   const users = new Map(state.users.map((user) => [user.id, user]))
   for (const user of state.users) {
     user.points = 0
-    user.rank = 'Taster'
+    user.rank = null
   }
 
   const restaurants = [...state.restaurants].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
@@ -200,14 +200,15 @@ export function recomputeDemoRewards(state: DemoRewardState, options?: { notifyR
   if (options?.notifyRankUps && options.previousRanks) {
     for (const user of state.users) {
       const previous = options.previousRanks.get(user.id)
-      if (previous && previous !== user.rank && rankOrder(user.rank) > rankOrder(previous)) {
+      if (user.rank && previous !== user.rank && rankOrder(user.rank) > rankOrder(previous)) {
         notify(state, user.id, 'rank_up', `You reached ${user.rank}`, null, { rank: user.rank, points: user.points })
       }
     }
   }
 }
 
-function rankOrder(rank: RankId): number {
+function rankOrder(rank: RankId | null | undefined): number {
+  if (!rank) return -1
   return ['Taster', 'Regular', 'Foodie', 'Connoisseur', 'Critic', 'DILT Legend'].indexOf(rank)
 }
 

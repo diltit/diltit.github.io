@@ -65,8 +65,8 @@ function migrateState(state: DemoState): DemoState {
     if (typeof user.points !== 'number') {
       user.points = 0
     }
-    if (!user.rank) {
-      user.rank = 'Taster'
+    if (user.rank === undefined) {
+      user.rank = null
     }
   }
   for (const dish of state.dishes) {
@@ -323,7 +323,7 @@ function buildSnapshot(state: DemoState, userId: string): Snapshot {
   return { restaurants, dishes, friendships, recommendations, wantToTry, groups, groupMembers, groupRecommendations, notifications }
 }
 
-function previousRanks(state: DemoState): Map<string, RankId> {
+function previousRanks(state: DemoState): Map<string, RankId | null> {
   return new Map(state.users.map((user) => [user.id, user.rank]))
 }
 
@@ -391,7 +391,7 @@ export const demoApi = {
       isAdmin: false,
       createdAt: nowIso(),
       points: 0,
-      rank: 'Taster',
+      rank: null,
     }
     state.users.push(user)
     state.inviteTokens[user.id] = randomInviteToken()
