@@ -1,11 +1,13 @@
-import type { AdminDashboard, AppApi, DishEntry, FoodGroup, Friendship, GroupMember, GroupRecommendation, Profile, PublicProfile, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
+import type { AdminDashboard, AppApi, DishEntry, FoodGroup, Friendship, FriendSuggestion, GroupMember, GroupRecommendation, InviteAcceptResult, Profile, PublicProfile, Recommendation, Restaurant, Snapshot, WantToTry } from '../types'
 import { colorFromHandle } from './constants'
 import { AppError } from './errors'
 import { sameDishName } from './format'
 import { blobToDataUrl } from './avatarImage'
 import { GROUP_CREATION_LIMIT, isActiveGroup, normalizeGroupName } from './groups'
+import { normalizeInviteToken, resolveInviteAccept } from './invites'
 import { sameRestaurantPlace } from './restaurants'
-import { createSeed, type DemoState, type DemoUser } from './sampleData'
+import { createSeed, DEMO_INVITE_TOKENS, type DemoState, type DemoUser } from './sampleData'
+import { peopleYouMayKnow } from './suggestions'
 import { validateDish, validateEmail, validateGroup, validateGroupRecommendation, validatePassword, validateProfile, validateRecommendation, validateRestaurant, validateSignUp, validateWantToTry } from './validate'
 
 export const DEMO_STORAGE_KEY = 'diltit.demo.v4'
@@ -52,6 +54,40 @@ function migrateState(state: DemoState): DemoState {
       changed = true
     }
   }
+  if (!state.inviteTokens || typeof state.inviteTokens !== 'object') {
+    state.inviteTokens = {}
+    changed = true
+  }
+  if (!state.dismissedSuggestions || typeof state.dismissedSuggestions !== 'object') {
+    state.dismissedSuggestions = {}
+    changed = true
+  }
+  const seed = createSeed()
+  for (const user of seed.users) {
+    if (!state.users.some((item) => item.id === user.id)) {
+      state.users.push(user)
+      changed = true
+    }
+  }
+  for (const friendship of seed.friendships) {
+    if (!state.friendships.some((item) => item.id === friendship.id)) {
+      const pairExists = state.friendships.some(
+        (item) =>
+          (item.requesterId === friendship.requesterId && item.addresseeId === friendship.addresseeId) ||
+          (item.requesterId === friendship.addresseeId && item.addresseeId === friendship.requesterId),
+      )
+      if (!pairExists) {
+        state.friendships.push(friendship)
+        changed = true
+      }
+    }
+  }
+  for (const user of state.users) {
+    if (!normalizeInviteToken(state.inviteTokens[user.id])) {
+      state.inviteTokens[user.id] = DEMO_INVITE_TOKENS[user.id] ?? randomInviteToken()
+      changed = true
+    }
+  }
   return changed ? persist(state) : state
 }
 
@@ -69,6 +105,16 @@ function isState(value: unknown): value is DemoState {
     Array.isArray(state.groupMembers) &&
     Array.isArray(state.groupRecommendations)
   )
+}
+
+function randomInviteToken(): string {
+  const bytes = new Uint8Array(18)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function publicProfiles(state: DemoState): Record<string, PublicProfile> {
+  return Object.fromEntries(state.users.map((user) => [user.id, toPublic(user)]))
 }
 
 function requireUser(state: DemoState): DemoUser {
@@ -313,6 +359,7 @@ export const demoApi = {
       createdAt: nowIso(),
     }
     state.users.push(user)
+    state.inviteTokens[user.id] = randomInviteToken()
     persist(state)
     return { profile: null, needsConfirmation: true }
   },
@@ -500,6 +547,97 @@ export const demoApi = {
       createdAt: stamp,
       updatedAt: stamp,
     })
+    persist(state)
+  },
+
+  async sendFriendRequestToUser(userId) {
+    const state = load()
+    const other = state.users.find((item) => item.id === userId)
+    if (!other) throw new AppError('That person is gone.')
+    await demoApi.sendFriendRequest(other.handle)
+  },
+
+  async getOrCreateMyInvite() {
+    const state = load()
+    const user = requireUser(state)
+    const existing = normalizeInviteToken(state.inviteTokens[user.id])
+    if (existing) return existing
+    const token = DEMO_INVITE_TOKENS[user.id] ?? randomInviteToken()
+    state.inviteTokens[user.id] = token
+    persist(state)
+    return token
+  },
+
+  async resetMyInvite() {
+    const state = load()
+    const user = requireUser(state)
+    const token = randomInviteToken()
+    state.inviteTokens[user.id] = token
+    persist(state)
+    return token
+  },
+
+  async lookupFriendInvite(token) {
+    const clean = normalizeInviteToken(token)
+    if (!clean) return null
+    const state = load()
+    const ownerId = Object.entries(state.inviteTokens).find(([, value]) => value === clean)?.[0]
+    const owner = ownerId ? state.users.find((user) => user.id === ownerId) : undefined
+    return owner ? toPublic(owner) : null
+  },
+
+  async acceptFriendInvite(token) {
+    const state = load()
+    const user = requireUser(state)
+    const result: InviteAcceptResult = resolveInviteAccept({
+      token,
+      meId: user.id,
+      invites: state.inviteTokens,
+      friendships: state.friendships,
+      profiles: publicProfiles(state),
+    })
+    if (result.status === 'accepted' && result.inviter) {
+      const friendship = findPair(state, user.id, result.inviter.id)
+      if (friendship && friendship.addresseeId === user.id && friendship.status === 'pending') {
+        friendship.status = 'accepted'
+        friendship.updatedAt = nowIso()
+        persist(state)
+      }
+    }
+    if (result.status === 'requested' && result.inviter) {
+      const stamp = nowIso()
+      state.friendships.push({
+        id: crypto.randomUUID(),
+        requesterId: user.id,
+        addresseeId: result.inviter.id,
+        status: 'pending',
+        createdAt: stamp,
+        updatedAt: stamp,
+      })
+      persist(state)
+    }
+    return result
+  },
+
+  async listFriendSuggestions() {
+    const state = load()
+    const user = requireUser(state)
+    const suggestions: FriendSuggestion[] = peopleYouMayKnow({
+      meId: user.id,
+      friendships: state.friendships,
+      profiles: state.users.map(toPublic),
+      dismissedIds: state.dismissedSuggestions[user.id] ?? [],
+    })
+    return suggestions
+  },
+
+  async dismissFriendSuggestion(userId) {
+    const state = load()
+    const user = requireUser(state)
+    if (userId === user.id) throw new AppError('Pick someone else.')
+    const current = new Set(state.dismissedSuggestions[user.id] ?? [])
+    current.add(userId)
+    state.dismissedSuggestions[user.id] = [...current]
     persist(state)
   },
 

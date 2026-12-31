@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell, Layout } from './components/Layout'
 import { Mark } from './components/Mark'
+import { PendingInviteRedirect } from './components/PendingInviteRedirect'
 import { EmptyState } from './components/ui'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { DataProvider } from './context/DataContext'
@@ -15,6 +16,7 @@ import { usePageTitle } from './lib/usePageTitle'
 const AdminPage = lazy(() => import('./pages/AdminPage').then((module) => ({ default: module.AdminPage })))
 const FriendsPage = lazy(() => import('./pages/FriendsPage').then((module) => ({ default: module.FriendsPage })))
 const GroupPage = lazy(() => import('./pages/GroupPage').then((module) => ({ default: module.GroupPage })))
+const InvitePage = lazy(() => import('./pages/InvitePage').then((module) => ({ default: module.InvitePage })))
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 const RecommendationsPage = lazy(() => import('./pages/RecommendationsPage').then((module) => ({ default: module.RecommendationsPage })))
 const RestaurantPage = lazy(() => import('./pages/RestaurantPage').then((module) => ({ default: module.RestaurantPage })))
@@ -51,6 +53,7 @@ function Gate() {
     <DataProvider>
       <BrowserRouter>
         <ScrollToTop />
+        <PendingInviteRedirect />
         <AppRoutes />
       </BrowserRouter>
     </DataProvider>
@@ -63,6 +66,14 @@ function AppRoutes() {
     <Routes>
       <Route path="/signin" element={user && !recoveringPassword ? <Navigate to="/" replace /> : <AuthPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route
+        path="/invite/:token"
+        element={
+          <Suspense fallback={<Splash />}>
+            <InvitePage />
+          </Suspense>
+        }
+      />
       <Route
         path="/setup"
         element={

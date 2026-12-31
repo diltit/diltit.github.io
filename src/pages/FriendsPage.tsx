@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
+import { InviteShareCard } from '../components/InviteShareCard'
 import { ConfirmModal, Modal } from '../components/Modal'
 import { EmptyState, Field, FormError, StatusBadge } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
@@ -11,8 +12,9 @@ import { demoMode } from '../lib/config'
 import { messageFrom } from '../lib/errors'
 import { formatCityState, normalizeHandle } from '../lib/format'
 import { GROUP_CREATION_LIMIT, activeGroupsCreatedBy, isActiveGroup, similarGroups } from '../lib/groups'
+import { api } from '../lib/api'
 import { usePageTitle } from '../lib/usePageTitle'
-import type { GroupInput } from '../types'
+import type { FriendSuggestion, GroupInput } from '../types'
 
 export function FriendsPage() {
   const { user } = useAuth()
@@ -36,7 +38,7 @@ export function FriendsPage() {
         <p className="mt-1 text-sm text-muted">
           {tab === 'groups'
             ? 'Join a group of people who eat the way you do, then see what they love in the city you’re visiting.'
-            : 'Connect by @handle. Once they accept, you can see each other’s dishes.'}
+            : 'Share your invite link, add someone by @handle, or connect with people your friends already know.'}
         </p>
       </div>
 
@@ -66,6 +68,10 @@ export function FriendsPage() {
       {tab === 'groups' ? <GroupsPanel /> : null}
       {tab === 'friends' ? (
         <>
+
+      <InviteShareCard />
+
+      <FriendSuggestions />
 
       <form
         className="card space-y-3 p-4"
@@ -230,6 +236,85 @@ export function FriendsPage() {
         />
       ) : null}
     </div>
+  )
+}
+
+function FriendSuggestions() {
+  const data = useData()
+  const toast = useToast()
+  const [suggestions, setSuggestions] = useState<FriendSuggestion[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .listFriendSuggestions()
+      .then((rows) => {
+        if (!cancelled) setSuggestions(rows)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(messageFrom(caught))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [data.friendships])
+
+  if (error) return <FormError message={error} />
+  if (suggestions.length === 0) return null
+
+  return (
+    <section className="space-y-3" data-testid="people-you-may-know">
+      <h2>People you may know</h2>
+      <p className="text-sm text-muted">Friends of your friends, ranked by how many people you both know.</p>
+      {suggestions.map((person) => (
+        <article key={person.id} className="card flex flex-wrap items-center gap-3 px-4 py-3">
+          <Avatar name={person.displayName} color={person.avatarColor} src={person.avatarUrl} />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">{person.displayName}</p>
+            <p className="text-sm text-muted">
+              @{person.handle} · {person.mutualCount} {person.mutualCount === 1 ? 'friend' : 'friends'} in common
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid={`suggest-add-${person.handle}`}
+            disabled={busyId === person.id}
+            onClick={() => {
+              setBusyId(person.id)
+              void data
+                .sendFriendRequestToUser(person.id)
+                .then(() => {
+                  setSuggestions((current) => current.filter((item) => item.id !== person.id))
+                  toast(`Request sent to @${person.handle}`)
+                })
+                .catch((caught: unknown) => toast(messageFrom(caught)))
+                .finally(() => setBusyId(null))
+            }}
+          >
+            Add friend
+          </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            data-testid={`suggest-dismiss-${person.handle}`}
+            disabled={busyId === person.id}
+            onClick={() => {
+              setBusyId(person.id)
+              void api
+                .dismissFriendSuggestion(person.id)
+                .then(() => setSuggestions((current) => current.filter((item) => item.id !== person.id)))
+                .catch((caught: unknown) => toast(messageFrom(caught)))
+                .finally(() => setBusyId(null))
+            }}
+          >
+            Dismiss
+          </button>
+        </article>
+      ))}
+    </section>
   )
 }
 

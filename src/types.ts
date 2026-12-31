@@ -62,6 +62,23 @@ export interface Friendship {
   addressee?: PublicProfile
 }
 
+export interface FriendSuggestion extends PublicProfile {
+  mutualCount: number
+}
+
+export type InviteAcceptStatus =
+  | 'requested'
+  | 'accepted'
+  | 'already_friends'
+  | 'outgoing_pending'
+  | 'self'
+  | 'invalid'
+
+export interface InviteAcceptResult {
+  status: InviteAcceptStatus
+  inviter: PublicProfile | null
+}
+
 export interface Recommendation {
   id: string
   fromUserId: string
@@ -228,8 +245,15 @@ export interface AppApi {
   saveDish(input: DishInput, id?: string): Promise<void>
   deleteDish(id: string): Promise<void>
   sendFriendRequest(handle: string): Promise<void>
+  sendFriendRequestToUser(userId: string): Promise<void>
   acceptFriendRequest(id: string): Promise<void>
   removeFriendship(id: string): Promise<void>
+  getOrCreateMyInvite(): Promise<string>
+  resetMyInvite(): Promise<string>
+  lookupFriendInvite(token: string): Promise<PublicProfile | null>
+  acceptFriendInvite(token: string): Promise<InviteAcceptResult>
+  listFriendSuggestions(): Promise<FriendSuggestion[]>
+  dismissFriendSuggestion(userId: string): Promise<void>
   sendRecommendation(input: RecommendationInput): Promise<void>
   dismissRecommendation(id: string): Promise<void>
   saveWantToTry(input: WantToTryInput): Promise<void>
